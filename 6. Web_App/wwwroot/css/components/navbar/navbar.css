@@ -1,0 +1,492 @@
+/* ============================================================
+   navbar.css — Navbar Component Styles
+   ขึ้นกับ: theme.css
+   ============================================================ */
+
+/* ── Container ──────────────────────────────────────────── */
+.navbar {
+  grid-area: navbar;
+  position: sticky;
+  top: 0;
+  height: var(--navbar-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  z-index: 90;
+  box-shadow: 0 2px 16px rgba(0,24,102,0.08);
+  gap: 16px;
+}
+
+/* ── Left: Toggle + Title ───────────────────────────────── */
+.nav-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.toggle-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 16px;
+  transition: background var(--tr), color var(--tr);
+  flex-shrink: 0;
+}
+
+.toggle-btn:hover {
+  background: var(--primary-05);
+  color: var(--primary);
+}
+
+.page-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+
+/* ── Right: Actions + User ──────────────────────────────── */
+.nav-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+/* Icon Button */
+.icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  font-size: 16px;
+  transition: background var(--tr), color var(--tr);
+}
+
+.icon-btn:hover {
+  background: var(--primary-05);
+  color: var(--primary);
+}
+
+/* Notification dot */
+.notif-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  background: var(--error);
+  border-radius: var(--radius-full);
+  border: 1.5px solid #fff;
+}
+
+/* Divider */
+.navbar-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--border);
+}
+
+/* User Chip */
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px 4px 4px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background var(--tr), border-color var(--tr);
+}
+
+.user-chip:hover {
+  background: var(--primary-05);
+  border-color: var(--border);
+}
+
+.user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--primary-12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.user-info-wrap {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.user-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.user-dept {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* ── Responsive ─────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .navbar {
+    padding: 0 16px;
+  }
+
+  .user-info-wrap {
+    display: none;
+  }
+
+  .navbar-divider {
+    display: none;
+  }
+
+  .page-title {
+    font-size: 14px;
+    max-width: 180px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Test Mode Switcher
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── Wrapper ─────────────────────────────────────────────── */
+.tm-switcher {
+  position: relative;
+}
+
+/* ── Trigger button ──────────────────────────────────────── */
+.tm-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--tr), color var(--tr), border-color var(--tr);
+}
+
+.tm-trigger:hover {
+  background: var(--primary-05);
+  color: var(--primary);
+}
+
+/* Active state — test mode is on */
+.tm-trigger.is-active {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+/* Badge on trigger showing current role */
+.tm-role-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--warning);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* ── Drop-down panel ─────────────────────────────────────── */
+.tm-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 288px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 16px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tm-panel[hidden] { display: none !important; }
+
+/* Panel header */
+.tm-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tm-panel-title { flex: 1; }
+
+.tm-on-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* ── Role options ────────────────────────────────────────── */
+.tm-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tm-role-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background var(--tr), border-color var(--tr);
+  user-select: none;
+}
+
+.tm-role-opt:hover {
+  background: var(--primary-05);
+}
+
+.tm-role-opt.is-checked {
+  background: var(--primary-08);
+  border-color: var(--primary-30);
+}
+
+.tm-radio { flex-shrink: 0; }
+
+.tm-role-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tm-role-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+/* ── Department block ────────────────────────────────────── */
+.tm-dept-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tm-dept-block[hidden] { display: none !important; }
+
+.tm-dept-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.tm-dept-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  background: var(--surface);
+}
+
+.tm-dept-opt-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tm-dept-opt {
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  line-height: 1.4;
+  flex: 1;
+}
+
+.tm-dept-loading {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+/* ── Person-picker ───────────────────────────────────────── */
+.tm-user-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tm-user-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.tm-user-search:focus {
+  outline: none;
+  border-color: var(--primary-30);
+}
+
+.tm-user-results {
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  margin-top: 2px;
+}
+
+.tm-user-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-primary);
+  font-family: var(--font);
+  line-height: 1.4;
+}
+
+.tm-user-row:hover {
+  background: var(--primary-5, #f0f4ff);
+}
+
+.tm-user-empty {
+  padding: 6px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tm-user-picked {
+  font-size: 12px;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.tm-user-current {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--success, #2a7a42);
+}
+
+.tm-user-clear {
+  color: var(--danger, #c33);
+  margin-left: 6px;
+}
+
+/* ── Action buttons ──────────────────────────────────────── */
+.tm-btn-save {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 36px;
+  background: var(--primary);
+  border: none;
+  border-radius: var(--radius);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  transition: background var(--tr);
+}
+
+.tm-btn-save:hover { background: var(--primary-hover); }
+
+.tm-btn-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--tr), border-color var(--tr), color var(--tr);
+}
+
+.tm-btn-clear:hover {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: var(--error);
+}

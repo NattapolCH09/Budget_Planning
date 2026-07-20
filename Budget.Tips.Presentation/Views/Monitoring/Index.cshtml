@@ -1,0 +1,790 @@
+@using Budget.Tips.Application.ViewModels.Common
+@using Budget.Tips.Application.ViewModels.Monitoring
+@using Budget.Tips.Presentation.Controllers
+@model MonitoringPageVm
+@{
+    ViewData["Title"] = "Monitoring";
+    Layout = "_Layout";
+
+    string ActiveCls(string tab) => Model.ActiveTab == tab ? "active" : "";
+    string TabLink(string tab)   => $"/Monitoring?tab={tab}";
+
+    string Fmt(DateTime? d) => d?.ToString("dd MMM yyyy HH:mm") ?? "—";
+
+    string FmtBytes(long b)
+    {
+        if (b < 1024)              return $"{b} B";
+        double kb = b / 1024.0;
+        if (kb < 1024)             return $"{kb:N1} KB";
+        double mb = kb / 1024.0;
+        if (mb < 1024)             return $"{mb:N1} MB";
+        return $"{mb / 1024.0:N2} GB";
+    }
+
+    string FmtUptime(TimeSpan t)
+    {
+        if (t.TotalDays >= 1)  return $"{(int)t.TotalDays} วัน {t.Hours} ชม. {t.Minutes} นาที";
+        if (t.TotalHours >= 1) return $"{(int)t.TotalHours} ชม. {t.Minutes} นาที";
+        return $"{(int)t.TotalMinutes} นาที {t.Seconds} วินาที";
+    }
+}
+
+<div class="bt-content" style="display:flex;flex-direction:column;gap:12px">
+
+    <!-- ===== Header card ===== -->
+    <div class="card">
+        <div class="bt-card-header">
+            <div>
+                <h2 class="bt-page-title">Monitoring</h2>
+                <p style="margin:0;color:#64748b;font-size:.85rem">
+                    ตรวจสอบการทำงานของระบบ — Audit log, Upload/Export, System health, Budget workflow
+                </p>
+            </div>
+            <div class="bt-card-actions">
+                <a href="@Url.Action("Index", "Monitoring")?tab=@Model.ActiveTab" class="bt-btn-secondary" title="โหลดข้อมูลใหม่">
+                    <i class="fa-solid fa-arrows-rotate"></i>&nbsp;Refresh
+                </a>
+            </div>
+        </div>
+
+        <!-- Tab nav -->
+        <div class="mon-tabs">
+            <a class="mon-tab @ActiveCls("activity")" href="@TabLink("activity")">
+                <i class="fa-solid fa-clock-rotate-left"></i> Activity Log
+            </a>
+            <a class="mon-tab @ActiveCls("uploads")"  href="@TabLink("uploads")">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Export
+            </a>
+            <a class="mon-tab @ActiveCls("health")"   href="@TabLink("health")">
+                <i class="fa-solid fa-heart-pulse"></i> System Health
+            </a>
+            <a class="mon-tab @ActiveCls("workflow")" href="@TabLink("workflow")">
+                <i class="fa-solid fa-diagram-project"></i> Budget Workflow
+            </a>
+        </div>
+    </div>
+
+
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    @* TAB: Activity Log                                                     *@
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    @if (Model.ActiveTab == "activity")
+    {
+        <!-- Filters -->
+        <div class="card">
+            <div class="bt-card-header" style="border-bottom:1px solid #f1f5f9">
+                <h3 style="margin:0;font-size:1rem;font-weight:600">Filters</h3>
+            </div>
+            <form method="get" action="@Url.Action("Index", "Monitoring")" style="padding:20px 24px">
+                <input type="hidden" name="tab" value="activity" />
+                <div class="mon-filter-grid">
+                    <div class="bt-field">
+                        <label for="fModule">Module</label>
+                        <select id="fModule" name="module" class="bt-input bt-select">
+                            <option value="" selected="@(string.IsNullOrEmpty(Model.FilterModule))">ทั้งหมด</option>
+                            <option value="USER"       selected="@(Model.FilterModule == "USER")">USER</option>
+                            <option value="ROLEDEPT"   selected="@(Model.FilterModule == "ROLEDEPT")">ROLEDEPT</option>
+                            <option value="PROJECT"    selected="@(Model.FilterModule == "PROJECT")">PROJECT</option>
+                            <option value="DEPARTMENT" selected="@(Model.FilterModule == "DEPARTMENT")">DEPARTMENT</option>
+                            <option value="ACCOUNT"    selected="@(Model.FilterModule == "ACCOUNT")">ACCOUNT</option>
+                        </select>
+                    </div>
+                    <div class="bt-field">
+                        <label for="fUser">ผู้ใช้/Entity Key</label>
+                        <input id="fUser" name="user" class="bt-input"
+                               placeholder="USER_ID / PROJECT_CODE / ..."
+                               value="@Model.FilterUser" autocomplete="off" />
+                    </div>
+                    <div class="bt-field">
+                        <label for="fFrom">วันที่เริ่ม</label>
+                        <input id="fFrom" name="from" class="bt-input" type="date"
+                               value="@(Model.FilterFrom?.ToString("yyyy-MM-dd"))" />
+                    </div>
+                    <div class="bt-field">
+                        <label for="fTo">วันที่สิ้นสุด</label>
+                        <input id="fTo" name="to" class="bt-input" type="date"
+                               value="@(Model.FilterTo?.ToString("yyyy-MM-dd"))" />
+                    </div>
+                </div>
+                <input type="hidden" name="page"     value="1" />
+                <input type="hidden" name="pageSize" value="@Model.PageSize" />
+                <div class="mon-filter-actions">
+                    <a href="@Url.Action("Index", "Monitoring")?tab=activity" class="bt-link" style="padding:8px 14px">Reset</a>
+                    <button type="submit" class="bt-btn-primary">
+                        <i class="fa-solid fa-filter"></i>&nbsp;Apply
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Activity log table -->
+        <div class="card">
+            <div class="bt-card-header">
+                <div>
+                    <h3 style="margin:0;font-size:1rem;font-weight:600">Activity Log</h3>
+                    <span style="color:#94a3b8;font-size:.82rem">
+                        @(Model.ActivityLog?.Total ?? 0) รายการ
+                    </span>
+                </div>
+            </div>
+            <table class="bt-table sortable" id="tblActivity">
+                <thead>
+                    <tr>
+                        <th style="width:160px">วันที่/เวลา</th>
+                        <th style="width:120px">Module</th>
+                        <th style="width:100px">Action</th>
+                        <th style="width:200px">Entity</th>
+                        <th style="width:160px">Changed By</th>
+                        <th>รายละเอียด</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.ActivityLog?.Items.Count is null or 0)
+                    {
+                        <tr><td colspan="6" class="mon-empty">
+                            <i class="fa-solid fa-clipboard"></i>
+                            <div>ไม่พบรายการ activity</div>
+                        </td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var e in Model.ActivityLog.Items)
+                        {
+                            var actCls = e.ActionType?.ToUpperInvariant() switch
+                            {
+                                "INSERT" => "audit-badge--insert",
+                                "UPDATE" => "audit-badge--update",
+                                "DELETE" => "audit-badge--delete",
+                                _ => "audit-badge--other"
+                            };
+                            <tr>
+                                <td>@Fmt(e.EffectiveDate)</td>
+                                <td><span class="mon-module-pill">@e.Module</span></td>
+                                <td>
+                                    <span class="audit-badge @actCls">@e.ActionType</span>
+                                </td>
+                                <td><code class="user-id">@(e.EntityKey ?? "—")</code></td>
+                                <td style="color:#475569">@(e.ChangedBy ?? "—")</td>
+                                <td style="color:#64748b;font-size:.85rem">@(e.Detail ?? "")</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+            @{
+                ViewData["MonTab"]    = "activity";
+                ViewData["MonModule"] = Model.FilterModule;
+                ViewData["MonUser"]   = Model.FilterUser;
+                ViewData["MonFrom"]   = Model.FilterFrom?.ToString("yyyy-MM-dd");
+                ViewData["MonTo"]     = Model.FilterTo?.ToString("yyyy-MM-dd");
+            }
+            @await Html.PartialAsync("_MonPager", (object)(Model.ActivityLog
+                ?? PagedResult<ActivityLogEntryVm>.Empty(1, Model.PageSize)))
+        </div>
+    }
+
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    @* TAB: Upload / Export                                                  *@
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    else if (Model.ActiveTab == "uploads")
+    {
+        <!-- Filters -->
+        <div class="card">
+            <div class="bt-card-header" style="border-bottom:1px solid #f1f5f9">
+                <h3 style="margin:0;font-size:1rem;font-weight:600">Filters</h3>
+            </div>
+            <form method="get" action="@Url.Action("Index", "Monitoring")" style="padding:20px 24px">
+                <input type="hidden" name="tab" value="uploads" />
+                <div class="mon-filter-grid">
+                    <div class="bt-field">
+                        <label for="fKind">ประเภท</label>
+                        <select id="fKind" name="kind" class="bt-input bt-select">
+                            <option value=""                  selected="@(string.IsNullOrEmpty(Model.FilterKind))">ทั้งหมด</option>
+                            <option value="Upload"            selected="@(Model.FilterKind == "Upload")">Upload (active)</option>
+                            <option value="Archived Upload"   selected="@(Model.FilterKind == "Archived Upload")">Archived Upload</option>
+                            <option value="Export"            selected="@(Model.FilterKind == "Export")">Export</option>
+                        </select>
+                    </div>
+                    <div class="bt-field">
+                        <label for="fUser2">User ID</label>
+                        <input id="fUser2" name="user" class="bt-input"
+                               placeholder="USER_ID" value="@Model.FilterUser" autocomplete="off" />
+                    </div>
+                    <div class="bt-field">
+                        <label for="fFrom2">วันที่เริ่ม</label>
+                        <input id="fFrom2" name="from" class="bt-input" type="date"
+                               value="@(Model.FilterFrom?.ToString("yyyy-MM-dd"))" />
+                    </div>
+                    <div class="bt-field">
+                        <label for="fTo2">วันที่สิ้นสุด</label>
+                        <input id="fTo2" name="to" class="bt-input" type="date"
+                               value="@(Model.FilterTo?.ToString("yyyy-MM-dd"))" />
+                    </div>
+                </div>
+                <input type="hidden" name="page"     value="1" />
+                <input type="hidden" name="pageSize" value="@Model.PageSize" />
+                <div class="mon-filter-actions">
+                    <a href="@Url.Action("Index", "Monitoring")?tab=uploads" class="bt-link" style="padding:8px 14px">Reset</a>
+                    <button type="submit" class="bt-btn-primary">
+                        <i class="fa-solid fa-filter"></i>&nbsp;Apply
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Upload / Export table -->
+        <div class="card">
+            <div class="bt-card-header">
+                <div>
+                    <h3 style="margin:0;font-size:1rem;font-weight:600">Upload &amp; Export</h3>
+                    <span style="color:#94a3b8;font-size:.82rem">
+                        @(Model.UploadExport?.Total ?? 0) รายการ
+                    </span>
+                </div>
+            </div>
+            <table class="bt-table sortable" id="tblUploadExport">
+                <thead>
+                    <tr>
+                        <th style="width:160px">วันที่/เวลา</th>
+                        <th style="width:140px">ประเภท</th>
+                        <th style="width:160px">User ID</th>
+                        <th style="width:120px">Type</th>
+                        <th>File / รายละเอียด</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.UploadExport?.Items.Count is null or 0)
+                    {
+                        <tr><td colspan="5" class="mon-empty">
+                            <i class="fa-solid fa-file-circle-question"></i>
+                            <div>ไม่พบรายการ upload/export</div>
+                        </td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var e in Model.UploadExport.Items)
+                        {
+                            var kindCls = e.Kind switch
+                            {
+                                "Upload"          => "mon-kind-upload",
+                                "Archived Upload" => "mon-kind-archived",
+                                "Export"          => "mon-kind-export",
+                                _ => "mon-kind-other",
+                            };
+                            <tr>
+                                <td>@Fmt(e.EffectiveDate)</td>
+                                <td><span class="mon-kind @kindCls">@e.Kind</span></td>
+                                <td style="color:#475569"><code class="user-id">@(e.UserId ?? "—")</code></td>
+                                <td>@(e.TypeCode ?? "—")</td>
+                                <td style="font-size:.85rem">
+                                    @if (!string.IsNullOrEmpty(e.FileName))
+                                    {
+                                        <code class="mon-filename">@e.FileName</code>
+                                    }
+                                    @if (!string.IsNullOrEmpty(e.Detail))
+                                    {
+                                        <span style="color:#64748b;margin-left:8px">@e.Detail</span>
+                                    }
+                                    @if (string.IsNullOrEmpty(e.FileName) && string.IsNullOrEmpty(e.Detail))
+                                    {
+                                        <span style="color:#94a3b8">—</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+            @{
+                ViewData["MonTab"]  = "uploads";
+                ViewData["MonKind"] = Model.FilterKind;
+                ViewData["MonUser"] = Model.FilterUser;
+                ViewData["MonFrom"] = Model.FilterFrom?.ToString("yyyy-MM-dd");
+                ViewData["MonTo"]   = Model.FilterTo?.ToString("yyyy-MM-dd");
+            }
+            @await Html.PartialAsync("_MonPager", (object)(Model.UploadExport
+                ?? PagedResult<UploadExportEntryVm>.Empty(1, Model.PageSize)))
+        </div>
+    }
+
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    @* TAB: System Health                                                    *@
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    else if (Model.ActiveTab == "health" && Model.Health is not null)
+    {
+        var h = Model.Health;
+        <div class="card" style="padding:20px 24px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+                <h3 style="margin:0;font-size:1rem;font-weight:600">System Health</h3>
+                <span style="color:#94a3b8;font-size:.82rem">
+                    Checked at @h.CheckedAtUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm:ss")
+                </span>
+            </div>
+
+            <!-- Health checks grid -->
+            <div class="mon-health-grid">
+                <!-- Oracle -->
+                <div class="mon-health-card @(h.Oracle.IsHealthy ? "ok" : "down")">
+                    <div class="mon-health-icon"><i class="fa-solid fa-database"></i></div>
+                    <div class="mon-health-body">
+                        <div class="mon-health-label">Oracle Database</div>
+                        <div class="mon-health-status">@h.Oracle.Status</div>
+                        <div class="mon-health-meta">
+                            <i class="fa-solid fa-stopwatch"></i> @h.Oracle.LatencyMs ms
+                        </div>
+                        @if (!string.IsNullOrEmpty(h.Oracle.Detail))
+                        {
+                            <div class="mon-health-detail">@h.Oracle.Detail</div>
+                        }
+                    </div>
+                </div>
+
+                <!-- AD -->
+                <div class="mon-health-card @(h.ActiveDir.IsHealthy ? "ok" : "down")">
+                    <div class="mon-health-icon"><i class="fa-solid fa-users-line"></i></div>
+                    <div class="mon-health-body">
+                        <div class="mon-health-label">Active Directory</div>
+                        <div class="mon-health-status">@h.ActiveDir.Status</div>
+                        <div class="mon-health-meta">
+                            <i class="fa-solid fa-stopwatch"></i> @h.ActiveDir.LatencyMs ms
+                        </div>
+                        @if (!string.IsNullOrEmpty(h.ActiveDir.Detail))
+                        {
+                            <div class="mon-health-detail">@h.ActiveDir.Detail</div>
+                        }
+                    </div>
+                </div>
+
+                <!-- Process memory -->
+                <div class="mon-health-card neutral">
+                    <div class="mon-health-icon"><i class="fa-solid fa-memory"></i></div>
+                    <div class="mon-health-body">
+                        <div class="mon-health-label">Process Memory</div>
+                        <div class="mon-health-status">@FmtBytes(h.Process.WorkingSetBytes)</div>
+                        <div class="mon-health-meta">
+                            Private: @FmtBytes(h.Process.PrivateMemoryBytes)
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Uptime -->
+                <div class="mon-health-card neutral">
+                    <div class="mon-health-icon"><i class="fa-solid fa-clock"></i></div>
+                    <div class="mon-health-body">
+                        <div class="mon-health-label">Uptime</div>
+                        <div class="mon-health-status">@FmtUptime(h.Process.Uptime)</div>
+                        <div class="mon-health-meta">
+                            Started: @h.Process.StartedAtUtc.ToLocalTime().ToString("dd MMM HH:mm")
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Threads -->
+                <div class="mon-health-card neutral">
+                    <div class="mon-health-icon"><i class="fa-solid fa-bars-progress"></i></div>
+                    <div class="mon-health-body">
+                        <div class="mon-health-label">Threads / Handles</div>
+                        <div class="mon-health-status">@h.Process.ThreadCount threads</div>
+                        <div class="mon-health-meta">
+                            @h.Process.HandleCount handles
+                        </div>
+                    </div>
+                </div>
+
+                <!-- App info -->
+                <div class="mon-health-card neutral">
+                    <div class="mon-health-icon"><i class="fa-solid fa-server"></i></div>
+                    <div class="mon-health-body">
+                        <div class="mon-health-label">@h.App.MachineName</div>
+                        <div class="mon-health-status">@h.App.EnvironmentName</div>
+                        <div class="mon-health-meta">
+                            v@(h.App.Version ?? "?") · @h.App.ServerTimeUtc.ToLocalTime().ToString("HH:mm:ss")
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Background jobs -->
+            <div style="margin-top:24px">
+                <h4 style="margin:0 0 12px;font-size:.92rem;font-weight:600">
+                    Background Jobs
+                    <span style="font-weight:400;color:#94a3b8;font-size:.78rem">
+                        (@h.Jobs.Count รายการในความจำ — retention 2 ชม.)
+                    </span>
+                </h4>
+                @if (h.Jobs.Count == 0)
+                {
+                    <div class="mon-empty" style="padding:24px">
+                        <i class="fa-solid fa-mug-hot"></i>
+                        <div>ไม่มี background job ที่กำลังทำงานหรือเสร็จล่าสุด</div>
+                    </div>
+                }
+                else
+                {
+                    <table class="bt-table sortable" id="tblJobs">
+                        <thead>
+                            <tr>
+                                <th style="width:140px">Created</th>
+                                <th>Report Type</th>
+                                <th class="no-sort" style="width:80px">%</th>
+                                <th style="width:140px">Status</th>
+                                <th>Step</th>
+                                <th style="width:120px">Completed</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var j in h.Jobs)
+                            {
+                                var jobCls = j.IsFailed
+                                    ? "job-failed"
+                                    : (j.IsCompleted ? "job-completed" : "job-running");
+                                <tr class="@jobCls">
+                                    <td>@j.CreatedAtUtc.ToLocalTime().ToString("HH:mm:ss")</td>
+                                    <td><code>@j.ReportType</code></td>
+                                    <td>
+                                        <div class="mon-progress">
+                                            <div class="mon-progress-bar" style="width:@(j.Percent)%"></div>
+                                            <span class="mon-progress-text">@j.Percent%</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (j.IsFailed)        { <span class="badge-status badge-status-inactive" style="background:#fee2e2;color:#991b1b">Failed</span> }
+                                        else if (j.IsCompleted) { <span class="badge-status badge-status-active">Completed</span> }
+                                        else                    { <span class="badge-status" style="background:#dbeafe;color:#1e40af">Running</span> }
+                                    </td>
+                                    <td style="color:#64748b;font-size:.85rem">
+                                        @j.CurrentStep
+                                        @if (j.IsFailed && !string.IsNullOrEmpty(j.ErrorMessage))
+                                        {
+                                            <div style="color:#991b1b;font-size:.78rem;margin-top:2px">@j.ErrorMessage</div>
+                                        }
+                                    </td>
+                                    <td style="color:#94a3b8;font-size:.82rem">
+                                        @(j.CompletedAtUtc?.ToLocalTime().ToString("HH:mm:ss") ?? "—")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    }
+
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    @* TAB: Budget Workflow                                                  *@
+    @* ═══════════════════════════════════════════════════════════════════ *@
+    else if (Model.ActiveTab == "workflow" && Model.Workflow is not null)
+    {
+        var w = Model.Workflow;
+        // Map status → display class
+        string StatusCls(string s) => s switch
+        {
+            "Draft"        => "wf-draft",
+            "Pending"      => "wf-pending",
+            "WaitApprove"  => "wf-pending",
+            "Approved"     => "wf-approved",
+            "Confirmed"    => "wf-confirmed",
+            "Rejected"     => "wf-rejected",
+            "Revise"       => "wf-revise",
+            "Editing"      => "wf-editing",
+            "Cancelled"    => "wf-cancelled",
+            _              => "wf-other"
+        };
+
+        <!-- Status counts -->
+        <div class="card" style="padding:20px 24px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
+                <h3 style="margin:0;font-size:1rem;font-weight:600">Budget Requests by Status</h3>
+                <span style="color:#94a3b8;font-size:.82rem">รวม @w.Total รายการ</span>
+            </div>
+            @if (w.StatusCounts.Count == 0)
+            {
+                <div class="mon-empty" style="padding:24px">
+                    <i class="fa-solid fa-folder-open"></i>
+                    <div>ยังไม่มีข้อมูล budget request</div>
+                </div>
+            }
+            else
+            {
+                <div class="mon-status-grid">
+                    @foreach (var s in w.StatusCounts.OrderByDescending(x => x.Count))
+                    {
+                        <div class="mon-status-card @StatusCls(s.Status)">
+                            <div class="mon-status-label">@s.Status</div>
+                            <div class="mon-status-count">@s.Count</div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- Recent requests -->
+        <div class="card">
+            <div class="bt-card-header">
+                <div>
+                    <h3 style="margin:0;font-size:1rem;font-weight:600">Recent Requests</h3>
+                    <span style="color:#94a3b8;font-size:.82rem">
+                        @w.Recent.Count รายการล่าสุด
+                    </span>
+                </div>
+            </div>
+            <table class="bt-table sortable" id="tblRecent">
+                <thead>
+                    <tr>
+                        <th style="width:90px">ID</th>
+                        <th style="width:120px">Status</th>
+                        <th style="width:80px">FY</th>
+                        <th>Type / Project</th>
+                        <th style="width:90px">MAP_ID</th>
+                        <th style="width:80px;text-align:center">Rev</th>
+                        <th style="width:160px">Created By</th>
+                        <th style="width:140px">Created At</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (w.Recent.Count == 0)
+                    {
+                        <tr><td colspan="8" class="mon-empty">
+                            <i class="fa-solid fa-folder-open"></i>
+                            <div>ยังไม่มี budget request</div>
+                        </td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var r in w.Recent)
+                        {
+                            <tr>
+                                <td><code class="user-id">#@r.RequestId</code></td>
+                                <td><span class="mon-status-pill @StatusCls(r.Status)">@r.Status</span></td>
+                                <td>@r.FiscalYear</td>
+                                <td>
+                                    <span class="badge-budget-@(r.BudgetType.ToLowerInvariant())">@r.BudgetType</span>
+                                    @if (!string.IsNullOrEmpty(r.ProjectCode))
+                                    {
+                                        <code style="margin-left:6px;color:#64748b">@r.ProjectCode</code>
+                                    }
+                                </td>
+                                <td><span class="badge-count">@r.MapId</span></td>
+                                <td style="text-align:center">@r.RevisionCount</td>
+                                <td style="color:#475569">@r.CreatedBy</td>
+                                <td style="color:#64748b;font-size:.85rem">@Fmt(r.CreatedAt)</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div><!-- /bt-content -->
+
+
+@section Styles {
+    <style>
+        /* ── Tabs ── */
+        .mon-tabs { display:flex;gap:4px;padding:0 24px;border-top:1px solid #f1f5f9;
+                    overflow-x:auto; }
+        .mon-tab  { display:inline-flex;align-items:center;gap:6px;
+                    padding:12px 16px;text-decoration:none;color:#64748b;
+                    border-bottom:2px solid transparent;font-size:.88rem;
+                    transition:color .1s,border-color .1s;white-space:nowrap; }
+        .mon-tab:hover  { color:#1e3a8a; }
+        .mon-tab.active { color:#1e3a8a;border-bottom-color:#1e3a8a;font-weight:600; }
+
+        /* ── Card header ── */
+        .bt-card-header { display:flex;align-items:center;justify-content:space-between;
+                          gap:12px;padding:20px 24px;border-bottom:1px solid #f1f5f9;
+                          flex-wrap:wrap; }
+        .bt-card-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+        .bt-page-title { margin:0;font-size:1.4rem;font-weight:700;color:#1e293b; }
+
+        /* ── Filter grid (reuse Users index style) ── */
+        .mon-filter-grid {
+            display:grid;
+            grid-template-columns:1fr 1.3fr 1fr 1fr;
+            gap:16px;
+            align-items:end;
+        }
+        @@media (max-width: 900px) {
+            .mon-filter-grid { grid-template-columns:1fr 1fr; }
+        }
+        @@media (max-width: 560px) {
+            .mon-filter-grid { grid-template-columns:1fr; }
+        }
+        .bt-field label { display:block;font-size:.82rem;font-weight:600;
+                          color:#374151;margin-bottom:4px; }
+        .bt-input { width:100%;padding:8px 12px;border:1px solid #d1d5db;
+                    border-radius:6px;font-size:.9rem;color:#1e293b;
+                    background:#fff;outline:none;transition:border-color .15s; }
+        .bt-input:focus { border-color:#1e3a8a; }
+        .mon-filter-actions {
+            margin-top:16px;display:flex;justify-content:flex-end;
+            align-items:center;gap:8px;
+        }
+        .bt-link { color:#64748b;text-decoration:none;font-size:.88rem;border-radius:6px; }
+        .bt-link:hover { color:#1e3a8a;text-decoration:underline; }
+
+        /* ── Tables ── */
+        #tblActivity th, #tblActivity td,
+        #tblUploadExport th, #tblUploadExport td,
+        #tblJobs th, #tblJobs td,
+        #tblRecent th, #tblRecent td { padding:12px 16px;vertical-align:middle; }
+        #tblActivity tbody tr, #tblUploadExport tbody tr,
+        #tblJobs tbody tr, #tblRecent tbody tr {
+            border-top:1px solid #f1f5f9;transition:background .1s; }
+        #tblActivity tbody tr:hover, #tblUploadExport tbody tr:hover,
+        #tblJobs tbody tr:hover, #tblRecent tbody tr:hover { background:#f8fafc; }
+
+        .user-id { font-family:ui-monospace,"SF Mono",monospace;font-size:.85em;
+                   color:#1e293b;background:#f1f5f9;padding:2px 6px;border-radius:4px;
+                   font-weight:600; }
+        .mon-filename {
+            font-family:ui-monospace,"SF Mono",monospace;font-size:.8em;
+            color:#0f172a;background:#f8fafc;padding:2px 6px;border-radius:4px;
+            border:1px solid #e5e7eb;
+        }
+
+        /* ── Module pill ── */
+        .mon-module-pill {
+            display:inline-block;background:#eef2ff;color:#3730a3;
+            padding:2px 8px;border-radius:4px;font-size:.75rem;font-weight:600;
+            font-family:ui-monospace,"SF Mono",monospace;
+        }
+
+        /* ── Action badges ── */
+        .audit-badge { padding:2px 8px;border-radius:999px;font-size:.72rem;
+                       font-weight:700;text-transform:uppercase; }
+        .audit-badge--insert { background:#dcfce7;color:#166534; }
+        .audit-badge--update { background:#dbeafe;color:#1e40af; }
+        .audit-badge--delete { background:#fee2e2;color:#991b1b; }
+        .audit-badge--other  { background:#f1f5f9;color:#475569; }
+
+        /* ── Upload/Export kind pills ── */
+        .mon-kind { display:inline-block;padding:2px 10px;border-radius:999px;
+                    font-size:.75rem;font-weight:600; }
+        .mon-kind-upload   { background:#dcfce7;color:#166534; }
+        .mon-kind-archived { background:#f1f5f9;color:#475569; }
+        .mon-kind-export   { background:#dbeafe;color:#1e40af; }
+        .mon-kind-other    { background:#fef3c7;color:#92400e; }
+
+        /* ── Health cards grid ── */
+        .mon-health-grid {
+            display:grid;
+            grid-template-columns:repeat(3,1fr);
+            gap:12px;
+        }
+        @@media (max-width: 900px) { .mon-health-grid { grid-template-columns:repeat(2,1fr); } }
+        @@media (max-width: 560px) { .mon-health-grid { grid-template-columns:1fr; } }
+
+        .mon-health-card {
+            display:flex;gap:12px;padding:16px 18px;
+            border:1px solid #e5e7eb;border-radius:8px;background:#fff;
+            border-left-width:4px;
+        }
+        .mon-health-card.ok      { border-left-color:#16a34a;background:#f0fdf4; }
+        .mon-health-card.down    { border-left-color:#dc2626;background:#fef2f2; }
+        .mon-health-card.neutral { border-left-color:#64748b; }
+
+        .mon-health-icon {
+            display:flex;align-items:flex-start;justify-content:center;
+            width:32px;font-size:1.4rem;color:#64748b;padding-top:2px;
+        }
+        .mon-health-card.ok   .mon-health-icon { color:#16a34a; }
+        .mon-health-card.down .mon-health-icon { color:#dc2626; }
+        .mon-health-body { flex:1;min-width:0; }
+        .mon-health-label  { font-size:.82rem;color:#64748b;font-weight:600; }
+        .mon-health-status { font-size:1.05rem;font-weight:700;color:#1e293b;margin-top:2px; }
+        .mon-health-meta   { font-size:.78rem;color:#64748b;margin-top:4px; }
+        .mon-health-detail { font-size:.78rem;color:#dc2626;margin-top:4px;
+                             font-family:ui-monospace,"SF Mono",monospace;
+                             word-break:break-all; }
+
+        /* ── Jobs progress bar ── */
+        .mon-progress { position:relative;width:100%;height:18px;
+                        background:#f1f5f9;border-radius:9px;overflow:hidden; }
+        .mon-progress-bar { height:100%;background:#1e3a8a;transition:width .3s; }
+        .mon-progress-text { position:absolute;inset:0;display:flex;
+                             align-items:center;justify-content:center;
+                             font-size:.72rem;font-weight:600;color:#1e293b; }
+        .job-failed .mon-progress-bar    { background:#dc2626; }
+        .job-completed .mon-progress-bar { background:#16a34a; }
+
+        /* ── Workflow status grid ── */
+        .mon-status-grid {
+            display:grid;
+            grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));
+            gap:12px;
+        }
+        .mon-status-card { padding:14px 16px;border-radius:8px;border:1px solid #e5e7eb;
+                           border-left-width:4px;background:#fff; }
+        .mon-status-label { font-size:.82rem;font-weight:600;color:#64748b; }
+        .mon-status-count { font-size:1.8rem;font-weight:800;color:#1e293b;margin-top:4px; }
+        .mon-status-pill { display:inline-block;padding:3px 10px;border-radius:999px;
+                           font-size:.78rem;font-weight:600; }
+
+        .wf-draft     { border-left-color:#94a3b8; background:#f8fafc; color:#475569; }
+        .wf-pending   { border-left-color:#f59e0b; background:#fffbeb; color:#92400e; }
+        .wf-approved  { border-left-color:#16a34a; background:#f0fdf4; color:#166534; }
+        .wf-confirmed { border-left-color:#0ea5e9; background:#f0f9ff; color:#075985; }
+        .wf-rejected  { border-left-color:#dc2626; background:#fef2f2; color:#991b1b; }
+        .wf-revise    { border-left-color:#7c3aed; background:#faf5ff; color:#6b21a8; }
+        .wf-editing   { border-left-color:#0891b2; background:#ecfeff; color:#155e75; }
+        .wf-cancelled { border-left-color:#475569; background:#f1f5f9; color:#334155; }
+        .wf-other     { border-left-color:#94a3b8; background:#f8fafc; color:#475569; }
+
+        /* Pill variants use same colors but no border-left */
+        .mon-status-pill.wf-draft     { background:#f1f5f9;color:#475569; }
+        .mon-status-pill.wf-pending   { background:#fef3c7;color:#92400e; }
+        .mon-status-pill.wf-approved  { background:#dcfce7;color:#166534; }
+        .mon-status-pill.wf-confirmed { background:#e0f2fe;color:#075985; }
+        .mon-status-pill.wf-rejected  { background:#fee2e2;color:#991b1b; }
+        .mon-status-pill.wf-revise    { background:#ede9fe;color:#6b21a8; }
+        .mon-status-pill.wf-editing   { background:#cffafe;color:#155e75; }
+        .mon-status-pill.wf-cancelled { background:#e2e8f0;color:#334155; }
+        .mon-status-pill.wf-other     { background:#f1f5f9;color:#475569; }
+
+        /* ── Reuse from Users index ── */
+        .badge-budget-bau { background:#ede9fe;color:#6d28d9;padding:2px 8px;
+                            border-radius:4px;font-size:.75rem;font-weight:600; }
+        .badge-budget-project { background:#dbeafe;color:#1e40af;padding:2px 8px;
+                                border-radius:4px;font-size:.75rem;font-weight:600; }
+        .badge-count { display:inline-block;min-width:28px;padding:2px 8px;
+                       background:#f1f5f9;color:#475569;border-radius:999px;
+                       font-size:.8rem;font-weight:600;text-align:center; }
+        .badge-status          { display:inline-flex;align-items:center;
+                                 padding:2px 10px;border-radius:999px;
+                                 font-size:.75rem;font-weight:600; }
+        .badge-status-active   { background:#dcfce7;color:#166534; }
+        .badge-status-inactive { background:#f1f5f9;color:#64748b; }
+
+        /* ── Empty state ── */
+        .mon-empty { text-align:center;color:#94a3b8;padding:40px 24px; }
+        .mon-empty i { font-size:2rem;margin-bottom:8px;display:block; }
+        .mon-empty div { font-size:.95rem; }
+
+        /* ── Pager (reuse Users index pager) ── */
+        .bt-table-footer { display:flex;align-items:center;justify-content:space-between;
+                           gap:12px;padding:12px 24px;border-top:1px solid #f1f5f9;
+                           flex-wrap:wrap; }
+        .bt-page-info { color:#64748b;font-size:.85rem; }
+        .bt-pagination { display:flex;align-items:center;gap:4px;flex-wrap:wrap; }
+        .bt-page-btn {
+            display:inline-flex;align-items:center;justify-content:center;
+            min-width:32px;height:32px;padding:0 8px;
+            border:1px solid #e5e7eb;background:#fff;color:#475569;
+            border-radius:6px;font-size:.85rem;text-decoration:none;
+            transition:background .1s,color .1s,border-color .1s;
+        }
+        .bt-page-btn:hover:not(.disabled):not(.active) { background:#f8fafc; }
+        .bt-page-btn.active   { background:#1e3a8a;color:#fff;border-color:#1e3a8a; }
+        .bt-page-btn.disabled { color:#cbd5e1;pointer-events:none;background:#f9fafb; }
+    </style>
+}
+
+@section Scripts {
+    <script>
+    // Refresh helper (keeps current query string) used by ?
+    // Currently not bound to any button — kept here for future "auto-refresh" toggle.
+    function refreshMonitoring() { window.location.reload(); }
+    </script>
+}

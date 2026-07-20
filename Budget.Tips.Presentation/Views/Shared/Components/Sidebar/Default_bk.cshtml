@@ -1,0 +1,38 @@
+﻿@model Budget.Tips.Presentation.ViewComponents.SidebarViewComponent.SidebarVm
+@{
+    var current = (ViewContext.HttpContext.Request.Path.Value ?? "/").ToLowerInvariant();
+}
+<aside class="bt-sidebar">
+    <!-- ปุ่มจับกลางขอบขวา (ใช้ได้ ให้เอาออกจากคอมเมนต์ถ้าต้องการ) -->
+    @* <button id="bt-side-handle" class="bt-side-handle" type="button" title="Toggle sidebar"></button> *@
+
+    <div class="bt-brand">
+        <div class="bt-brand-logo" aria-hidden="true"><i class="fa-solid fa-comments-dollar"></i></div>
+        <div class="bt-brand-text">ระบบจัดการงบประมาณ</div>
+    </div>
+
+    <nav class="bt-nav" role="navigation" aria-label="Sidebar">
+        @foreach (var m in Model.Menu)
+        {
+            var href = (m.Path ?? "/").ToLowerInvariant();
+            var isActive = current == href || (href != "/" && current.StartsWith(href));
+
+            <a class="bt-nav-item @(isActive ? "active" : null)"
+               href="@(m.Path ?? "/")"
+               title="@m.Title"
+               aria-current="@(isActive ? "page" : null)">
+                <span class="bt-nav-icon">
+                    @if (!string.IsNullOrWhiteSpace(m.Icon))
+                    {
+                        <i class="@m.Icon" aria-hidden="true"></i>
+                    }
+                    else
+                    {
+                        <i class="fa-solid fa-circle" aria-hidden="true"></i>
+                    }
+                </span>
+                <span class="bt-nav-text">@m.Title</span>
+            </a>
+        }
+    </nav>
+</aside>

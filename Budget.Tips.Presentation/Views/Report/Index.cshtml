@@ -1,0 +1,156 @@
+@using Budget.Tips.Application.ViewModels.Report
+@model ReportIndexVm
+@{
+    ViewData["Title"] = "รายงาน";
+    Layout = "_Layout";
+
+    // Single supported year for now (matches the legacy report form). Expand as needed.
+    var supportedYears = new[] { 2027 };
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/pages/report/index.css" asp-append-version="true" />
+}
+
+<div class="rp-page rc-console">
+
+    @* ── HEADER ─────────────────────────────────────────────────────────────── *@
+    <div class="rc-header">
+        <div>
+            <h1 class="rp-title">Report / approval console</h1>
+            <p class="rp-subtitle">ตรวจสอบก่อนสร้างไฟล์</p>
+        </div>
+    </div>
+
+    <div class="rc-header-actions">
+            @* The Excel-generation form keeps the original ids the index.js flow binds to
+               (reportForm / fiscalYear / reportType / submitBtn / rp-field-lock). *@
+            <form id="reportForm" method="post" action="@Url.Action("StartGenerate", "Report")" class="rc-gen-form">
+                @Html.AntiForgeryToken()
+                <div id="rp-field-lock" class="rc-fields">
+                    <div class="rc-field">
+                        <label for="fiscalYear">ปีงบประมาณ</label>
+                        <select id="fiscalYear" name="FiscalYear" required>
+                            @foreach (var y in supportedYears)
+                            {
+                                <option value="@y">@y</option>
+                            }
+                        </select>
+                        <div class="rp-error" id="fiscalYearErr"></div>
+                    </div>
+                    <div class="rc-field">
+                        <label for="reportType">ประเภทรายงาน</label>
+                        <select id="reportType" name="ReportType" required>
+                            @foreach (var t in Model.ReportTypes)
+                            {
+                                <option value="@t.Value">@t.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" id="submitBtn" class="rc-btn rc-btn--primary">
+                    <i class="fa-solid fa-download"></i> สร้าง Excel
+                </button>
+            </form>
+
+            @* Approve-all (Phase 2 — commit To Account → main tables). Disabled stub for now. *@
+            <button type="button" id="rc-approve" class="rc-btn rc-btn--approve" disabled
+                    title="จะเปิดใช้งานใน Phase 2 (ยืนยันและบันทึกลงตารางหลัก)">
+                <i class="fa-solid fa-circle-check"></i> อนุมัติทั้งหมด
+            </button>
+        </div>
+
+    <div id="rp-status" class="rp-status" hidden></div>
+
+    @* ── Amount KPIs (ปีฐาน) — data wired in a later phase ──────────────────── *@
+    <div class="rc-section-label">ภาพรวมปีฐาน <span id="rc-base-year">2026</span></div>
+    <div class="rc-kpi-grid rc-kpi-grid--amount">
+        <div class="rc-kpi rc-kpi--navy"><div class="rc-kpi-label">Total budget</div><div class="rc-kpi-value" id="rc-amt-budget">—</div></div>
+        <div class="rc-kpi rc-kpi--green"><div class="rc-kpi-label">Actual (YTD)</div><div class="rc-kpi-value" id="rc-amt-actual">—</div></div>
+        <div class="rc-kpi rc-kpi--sky"><div class="rc-kpi-label">Forecast (YTD)</div><div class="rc-kpi-value" id="rc-amt-forecast">—</div></div>
+        <div class="rc-kpi rc-kpi--amber"><div class="rc-kpi-label">Remaining</div><div class="rc-kpi-value" id="rc-amt-remaining">—</div></div>
+    </div>
+
+    @* ── Multi-year budget — data wired in a later phase ────────────────────── *@
+    <div class="rc-section-label">Multi-year budget overview</div>
+    <div class="rc-kpi-grid rc-kpi-grid--amount" id="rc-multiyear">
+        <div class="rc-kpi rc-kpi--blue"><div class="rc-kpi-label">2027 (ปีงบ)</div><div class="rc-kpi-value">—</div></div>
+        <div class="rc-kpi rc-kpi--slate"><div class="rc-kpi-label">2028</div><div class="rc-kpi-value">—</div></div>
+        <div class="rc-kpi rc-kpi--slate"><div class="rc-kpi-label">2029</div><div class="rc-kpi-value">—</div></div>
+    </div>
+
+    @* ── Count KPIs (live) ─────────────────────────────────────────────────── *@
+    <div class="rc-section-label">จำนวนรายการ</div>
+    <div class="rc-editing-row">
+        <button type="button" class="rc-editing-pill" id="rc-editing-pill" style="display:none"
+                title="กรองเฉพาะรายการที่กำลังแก้ไข">
+            <i class="fa-solid fa-pen" aria-hidden="true"></i>
+            <span class="rc-editing-count" id="rc-editing-count">0</span>
+            กำลังแก้ไข
+        </button>
+    </div>
+    <div class="rc-kpi-grid rc-kpi-grid--count">
+        <div class="rc-kpi rc-kpi--navy"><div class="rc-kpi-label">Total</div><div class="rc-kpi-value" id="rc-kpi-total">0</div></div>
+        <div class="rc-kpi rc-kpi--slate"><div class="rc-kpi-label">Waiting</div><div class="rc-kpi-value" id="rc-kpi-waiting">0</div></div>
+        <div class="rc-kpi rc-kpi--amber"><div class="rc-kpi-label">Draft</div><div class="rc-kpi-value" id="rc-kpi-draft">0</div></div>
+        <div class="rc-kpi rc-kpi--blue"><div class="rc-kpi-label">To account</div><div class="rc-kpi-value" id="rc-kpi-toaccount">0</div></div>
+    </div>
+
+    @* ── Checklist (live) ──────────────────────────────────────────────────── *@
+    <div class="rc-section-label">Checklist — สถานะรายแผนก</div>
+    <div class="rc-checklist-tools">
+        <div class="rc-search">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="text" id="rc-search" placeholder="ค้นหาแผนก / โปรเจค..." autocomplete="off" />
+        </div>
+        <select id="rc-status-filter">
+            <option value="">สถานะทั้งหมด</option>
+            <option value="IN_REVIEW">To account</option>
+            <option value="EDITING">กำลังแก้ไข</option>
+            <option value="APPROVED">Approved</option>
+            <option value="DRAFT">Draft</option>
+            <option value="WAITING">Waiting</option>
+        </select>
+    </div>
+
+    @* Skeleton shown while the first fetch is in flight (lazy loading). *@
+    <div class="rc-checklist-skeleton" id="rc-checklist-skeleton">
+        <div class="rc-sk-row"></div>
+        <div class="rc-sk-row"></div>
+        <div class="rc-sk-row"></div>
+        <div class="rc-sk-row"></div>
+    </div>
+    <div class="rc-checklist" id="rc-checklist" style="display:none"></div>
+    <div class="rc-empty" id="rc-empty" style="display:none">ไม่พบข้อมูล</div>
+
+</div>
+
+@* Progress modal — shown while a report generation job is running (index.js binds these ids) *@
+<div id="rp-modal" class="rp-modal" hidden aria-modal="true" role="dialog" aria-labelledby="rp-modal-title">
+    <div class="rp-modal-box">
+
+        <div class="rp-modal-header">
+            <span class="rp-spinner rp-spinner--blue" id="rp-modal-spinner" aria-hidden="true"></span>
+            <span class="rp-modal-title" id="rp-modal-title">กำลังจัดทำรายงาน</span>
+        </div>
+
+        <div class="rp-modal-step" id="rp-modal-step">กำลังเริ่มจัดทำรายงาน...</div>
+
+        <div class="rp-progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" id="rp-progress-track">
+            <div class="rp-progress-bar" id="rp-progress-bar" style="width:0%"></div>
+        </div>
+        <div class="rp-progress-pct" id="rp-progress-pct">0%</div>
+
+        <div class="rp-modal-error" id="rp-modal-error" hidden></div>
+
+        <div class="rp-modal-actions" id="rp-modal-actions" hidden>
+            <button type="button" class="btn-outline" id="rp-modal-close">ปิด</button>
+        </div>
+
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/pages/report/index.js" asp-append-version="true"></script>
+    <script src="~/js/pages/report/report-console.js" asp-append-version="true"></script>
+}

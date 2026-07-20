@@ -1,0 +1,542 @@
+@using Budget.Tips.Application.ViewModels.Project
+@model ProjectDetailVm
+@{
+    ViewData["Title"] = "Project: " + Model.ProjectCode;
+    Layout = "_Layout";
+    var isSystemBau = Model.ProjectCode == "BAU";
+}
+
+@if (TempData["Success"] is string succ)
+{
+    <div class="pm-alert pm-alert--success">
+        <i class="fa-solid fa-circle-check"></i> @succ
+    </div>
+}
+@if (TempData["Error"] is string err)
+{
+    <div class="pm-alert pm-alert--error">
+        <i class="fa-solid fa-triangle-exclamation"></i> @err
+    </div>
+}
+
+@* Anti-forgery token — consumed by postForm() in inline JS *@
+@Html.AntiForgeryToken()
+
+<div class="bt-content" style="display:flex;flex-direction:column;gap:20px">
+
+    <!-- ── Card 1: Project header ── -->
+    <div class="card">
+        <div class="project-header-card">
+            <div class="project-header-info">
+                <div class="breadcrumb-bar">
+                    <a href="@Url.Action("Index", "Projects")">จัดการ Project</a>
+                    <span class="breadcrumb-sep">/</span>
+                    <span>@Model.ProjectCode</span>
+                </div>
+                <div class="project-header-titlebar">
+                    <h2 class="bt-page-title" style="margin:0">@Model.ProjectCode</h2>
+                    <span class="badge-type">@Model.BudgetType</span>
+                    @if (isSystemBau)
+                    {
+                        <span class="badge-system-large">
+                            <i class="fa-solid fa-lock"></i> รหัสระบบ — แก้ชื่อ/ลบไม่ได้
+                        </span>
+                    }
+                </div>
+                <p id="projNameDisplay" class="project-name-display">@Model.ProjectName</p>
+            </div>
+            @if (!isSystemBau)
+            {
+                <div class="project-header-actions">
+                    <button class="bt-btn-secondary" id="btnEditName" type="button">
+                        <i class="fa-solid fa-pen"></i> แก้ไขชื่อ
+                    </button>
+                    <button class="bt-btn-danger-outline" id="btnDeleteProject" type="button">
+                        <i class="fa-solid fa-trash"></i> ลบ Project
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+
+
+    <!-- ── Card 2: Department assignments ── -->
+    <div class="card">
+        <div class="bt-card-header">
+            <div>
+                <h3 style="margin:0;font-size:1rem;font-weight:700">การกำหนดแผนก</h3>
+                <p style="margin:4px 0 0;color:#64748b;font-size:.8rem">รายการแผนกที่ใช้งาน Project นี้</p>
+            </div>
+            <button class="bt-btn-primary" id="btnAddDept" type="button">
+                <i class="fa-solid fa-plus"></i> เพิ่มแผนก
+            </button>
+        </div>
+
+        <table id="tblAssignments" class="bt-table sortable">
+            <thead>
+                <tr>
+                    <th>Department Code</th>
+                    <th>ชื่อแผนก</th>
+                    <th style="width:80px;text-align:center">MAP ID</th>
+                    <th style="width:120px">Budget Type</th>
+                    <th style="width:100px;text-align:center">File ID</th>
+                    <th class="no-sort" style="width:80px;text-align:center">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in Model.Assignments)
+                {
+                    <tr>
+                        <td><code class="dept-code">@a.DepartmentCode</code></td>
+                        <td>@(a.DepartmentName ?? "—")</td>
+                        <td style="text-align:center">
+                            @if (a.MapId.HasValue)
+                            {
+                                <span class="badge-mapid">@a.MapId.Value</span>
+                            }
+                            else
+                            {
+                                <span style="color:#94a3b8">—</span>
+                            }
+                        </td>
+                        <td>@a.BudgetType</td>
+                        <td style="text-align:center;font-size:.8em;color:#94a3b8">@a.FileId</td>
+                        <td style="text-align:center">
+                            <button class="btn-remove-dept"
+                                    data-dept-code="@a.DepartmentCode"
+                                    data-dept-name="@(a.DepartmentName ?? a.DepartmentCode)"
+                                    data-budget-type="@a.BudgetType"
+                                    title="ลบแผนกออก"
+                                    type="button">
+                                <i class="fa-solid fa-minus"></i>
+                            </button>
+                        </td>
+                    </tr>
+                }
+                @if (!Model.Assignments.Any())
+                {
+                    <tr>
+                        <td colspan="6" class="tbl-empty">ไม่มีแผนกที่กำหนด</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+
+    <!-- ── Card 3: Audit log ── -->
+    <div class="card">
+        <div class="bt-card-header">
+            <div>
+                <h3 style="margin:0;font-size:1rem;font-weight:700">Audit Log</h3>
+                <p style="margin:4px 0 0;color:#64748b;font-size:.8rem">
+                    ประวัติการเปลี่ยนแปลง (trigger-managed)
+                </p>
+            </div>
+        </div>
+
+        @if (!Model.Log.Any())
+        {
+            <div class="audit-empty">ยังไม่มีประวัติการเปลี่ยนแปลงที่บันทึกไว้</div>
+        }
+        else
+        {
+            <div class="audit-timeline">
+                @foreach (var h in Model.Log)
+                {
+                    var cls = h.ActionType?.ToUpperInvariant() switch
+                    {
+                        "INSERT" => "audit-entry--insert",
+                        "UPDATE" => "audit-entry--update",
+                        "DELETE" => "audit-entry--delete",
+                        _ => ""
+                    };
+                    <div class="audit-entry @cls">
+                        <div class="audit-entry-header">
+                            <span class="audit-badge audit-badge--@(h.ActionType?.ToLower() ?? "other")">
+                                @(h.ActionType ?? "?")
+                            </span>
+                            <span class="audit-dept">@h.DepartmentCode</span>
+                            <span class="audit-date">@h.EffectiveDate.ToString("dd MMM yyyy HH:mm")</span>
+                        </div>
+                        @if (!string.IsNullOrEmpty(h.ProjectNameOld) || !string.IsNullOrEmpty(h.ProjectNameNew))
+                        {
+                            <div class="audit-change">
+                                <span class="audit-field">Name:</span>
+                                <span class="audit-old">@(h.ProjectNameOld ?? "—")</span>
+                                <i class="fa-solid fa-arrow-right" style="color:#94a3b8;font-size:.7rem"></i>
+                                <span class="audit-new">@(h.ProjectNameNew ?? "—")</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+</div><!-- /bt-content -->
+
+
+@section Styles {
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.css" />
+    <style>
+        /* ── Project header card ── */
+        .project-header-card {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 24px;
+            flex-wrap: wrap;
+        }
+        .project-header-info { flex: 1; min-width: 0; }
+        .breadcrumb-bar {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: .78rem;
+            color: #64748b;
+            margin-bottom: 10px;
+        }
+        .breadcrumb-bar a { color: var(--primary); text-decoration: none; }
+        .breadcrumb-bar a:hover { text-decoration: underline; }
+        .breadcrumb-sep { color: #cbd5e1; }
+        .project-header-titlebar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+        .project-name-display { margin: 0; color: #374151; font-size: .95rem; }
+        .project-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+            padding-top: 4px;
+        }
+
+        /* ── Badges ── */
+        .badge-type {
+            background: #eff6ff; color: #1d4ed8;
+            padding: 4px 12px; border-radius: 999px;
+            font-size: .82rem; font-weight: 700; white-space: nowrap;
+        }
+        .badge-system-large {
+            display: inline-flex; align-items: center; gap: 6px;
+            background: #ede9fe; color: #6d28d9;
+            border: 1px solid #c4b5fd; border-radius: 6px;
+            padding: 4px 12px; font-size: .82rem; font-weight: 600;
+        }
+        .badge-mapid {
+            display: inline-block;
+            background: #f1f5f9; color: #475569;
+            padding: 2px 8px; border-radius: 4px;
+            font-size: .8rem; font-weight: 600;
+        }
+
+        /* ── Card header ── */
+        .bt-card-header {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 16px 24px; border-bottom: 1px solid #f1f5f9;
+        }
+
+        /* ── Buttons ── */
+        .bt-btn-danger-outline {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 8px 16px; border-radius: 6px;
+            font-size: .85rem; font-weight: 600; cursor: pointer;
+            border: 1px solid #fca5a5; background: #fef2f2; color: #dc2626;
+            transition: background .15s;
+        }
+        .bt-btn-danger-outline:hover { background: #fee2e2; }
+
+        /* ── Assignments table ── */
+        #tblAssignments th, #tblAssignments td { padding: 12px 16px; vertical-align: middle; }
+        #tblAssignments tbody tr { border-top: 1px solid #f1f5f9; transition: background .1s; }
+        #tblAssignments tbody tr:first-child { border-top: none; }
+        #tblAssignments tbody tr:hover { background: #f8fafc; }
+        .dept-code {
+            font-family: ui-monospace, "SF Mono", monospace;
+            font-size: .88em; color: #1e293b;
+            background: #f1f5f9; padding: 2px 6px; border-radius: 4px;
+        }
+        .tbl-empty { text-align: center; color: #94a3b8; padding: 24px; font-size: .88rem; }
+        .btn-remove-dept {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 30px; height: 30px; border-radius: 6px;
+            cursor: pointer; border: 1px solid #e5e7eb;
+            background: #f9fafb; color: #6b7280;
+            transition: all .15s; font-size: .8rem;
+        }
+        .btn-remove-dept:hover { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
+
+        /* ── Alerts ── */
+        .pm-alert {
+            display: flex; align-items: center; gap: 8px;
+            padding: 12px 16px; border-radius: 8px;
+            margin-bottom: 16px; font-size: .88rem; font-weight: 500;
+        }
+        .pm-alert--success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+        .pm-alert--error   { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+        /* ── Audit timeline ── */
+        .audit-timeline   { padding: 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+        .audit-empty      { padding: 20px 24px; color: #94a3b8; font-size: .88rem; }
+        .audit-entry      { padding: 12px 14px; border-radius: 8px; border: 1px solid #e5e7eb; background: #f9fafb; }
+        .audit-entry--insert { border-left: 3px solid #16a34a; }
+        .audit-entry--update { border-left: 3px solid #2563eb; }
+        .audit-entry--delete { border-left: 3px solid #dc2626; }
+        .audit-entry-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .audit-badge        { padding: 2px 8px; border-radius: 999px; font-size: .75rem; font-weight: 700; text-transform: uppercase; }
+        .audit-badge--insert { background: #dcfce7; color: #166534; }
+        .audit-badge--update { background: #dbeafe; color: #1e40af; }
+        .audit-badge--delete { background: #fee2e2; color: #991b1b; }
+        .audit-badge--other  { background: #f1f5f9; color: #475569; }
+        .audit-dept  { font-size: .88rem; font-weight: 600; color: #374151; }
+        .audit-date  { margin-left: auto; font-size: .78rem; color: #94a3b8; }
+        .audit-change { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .82rem; }
+        .audit-field { font-weight: 600; color: #6b7280; }
+        .audit-old   { color: #dc2626; text-decoration: line-through; }
+        .audit-new   { color: #16a34a; }
+
+        /* ── SweetAlert2 overrides ── */
+        .swal2-popup { font-family: inherit; }
+        .swal2-html-container { text-align: left !important; }
+        .swal2-validation-message { font-size: .82rem; }
+    </style>
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.js"></script>
+    <script>
+    (function () {
+        'use strict';
+
+        // ── Constants ─────────────────────────────────────────────────────────
+        const PROJECT_CODE = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ProjectCode));
+
+        // ── Helpers ───────────────────────────────────────────────────────────
+
+        function esc(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function getToken() {
+            return document.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+        }
+
+        async function postForm(url, fields) {
+            const fd = new FormData();
+            fd.append('__RequestVerificationToken', getToken());
+            for (const [k, v] of Object.entries(fields)) fd.append(k, String(v));
+            const resp = await fetch(url, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: fd,
+            });
+            if (!resp.ok) {
+                const body = await resp.json().catch(() => ({}));
+                throw new Error(body.error || 'เกิดข้อผิดพลาด');
+            }
+            return resp;
+        }
+
+        function showSuccess(msg) {
+            return Swal.fire({
+                icon: 'success', title: 'สำเร็จ', text: msg,
+                confirmButtonColor: '#1e3a8a',
+                timer: 2000, timerProgressBar: true,
+            });
+        }
+
+        function showError(msg) {
+            return Swal.fire({
+                icon: 'error', title: 'เกิดข้อผิดพลาด', text: msg,
+                confirmButtonColor: '#dc2626',
+            });
+        }
+
+        // ── Delete Project ─────────────────────────────────────────────────────
+
+        const btnDelete = document.getElementById('btnDeleteProject');
+        if (btnDelete) {
+            btnDelete.addEventListener('click', async () => {
+                const { value: typed } = await Swal.fire({
+                    title: 'ยืนยันการลบ Project',
+                    html: `พิมพ์ <b>${esc(PROJECT_CODE)}</b> เพื่อยืนยัน<br>
+                           <small style="color:#6b7280">การดำเนินการนี้ไม่สามารถย้อนกลับได้</small>`,
+                    input: 'text',
+                    inputPlaceholder: PROJECT_CODE,
+                    inputAttributes: { autocomplete: 'off', spellcheck: 'false' },
+                    showCancelButton: true,
+                    confirmButtonText: '<i class="fa-solid fa-trash"></i> ลบ Project',
+                    cancelButtonText: 'ยกเลิก',
+                    confirmButtonColor: '#dc2626',
+                    cancelButtonColor: '#6b7280',
+                    customClass: { input: 'swal2-input' },
+                    inputValidator: v =>
+                        v !== PROJECT_CODE
+                            ? `กรุณาพิมพ์ "${PROJECT_CODE}" ให้ถูกต้อง`
+                            : null,
+                });
+                if (!typed) return;
+                try {
+                    await postForm('/Settings/Projects/Delete', { projectCode: PROJECT_CODE });
+                    await showSuccess(`ลบ Project "${PROJECT_CODE}" เรียบร้อยแล้ว`);
+                    window.location.href = window.apiUrl('Settings/Projects');
+                } catch (e) {
+                    showError(e.message);
+                }
+            });
+        }
+
+        // ── Edit Project Name ──────────────────────────────────────────────────
+
+        const btnEdit = document.getElementById('btnEditName');
+        if (btnEdit) {
+            btnEdit.addEventListener('click', async () => {
+                const currentName = document.getElementById('projNameDisplay').textContent.trim();
+                const { value: newName } = await Swal.fire({
+                    title: 'แก้ไขชื่อ Project',
+                    html: `
+                        <div style="margin-bottom:6px">
+                            <label style="font-size:.85rem;font-weight:600;color:#374151;display:block;text-align:left">
+                                ชื่อ Project ใหม่ <span style="color:#dc2626">*</span>
+                            </label>
+                        </div>
+                        <input id="swal-proj-name" class="swal2-input" type="text"
+                               maxlength="1000" value="${esc(currentName)}"
+                               placeholder="ชื่อโครงการ" style="margin:0;width:100%">
+                    `,
+                    showCancelButton: true,
+                    confirmButtonText: 'บันทึก',
+                    cancelButtonText: 'ยกเลิก',
+                    confirmButtonColor: '#1e3a8a',
+                    cancelButtonColor: '#6b7280',
+                    focusConfirm: false,
+                    didOpen: () => {
+                        const inp = document.getElementById('swal-proj-name');
+                        inp.focus();
+                        inp.select();
+                    },
+                    preConfirm: () => {
+                        const v = document.getElementById('swal-proj-name').value.trim();
+                        if (!v) { Swal.showValidationMessage('กรุณาระบุชื่อ Project'); return false; }
+                        return v;
+                    },
+                });
+                if (!newName) return;
+                try {
+                    await postForm('/Settings/Projects/Update', {
+                        projectCode: PROJECT_CODE,
+                        projectName: newName,
+                    });
+                    document.getElementById('projNameDisplay').textContent = newName;
+                    await showSuccess('อัปเดตชื่อ Project เรียบร้อยแล้ว');
+                } catch (e) {
+                    showError(e.message);
+                }
+            });
+        }
+
+        // ── Remove Department ──────────────────────────────────────────────────
+
+        document.querySelectorAll('.btn-remove-dept').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const deptCode   = btn.dataset.deptCode;
+                const deptName   = btn.dataset.deptName || deptCode;
+                const budgetType = btn.dataset.budgetType;
+
+                const result = await Swal.fire({
+                    title: 'ลบแผนกออก?',
+                    html: `ต้องการลบ <b>${esc(deptName)}</b>
+                           <code style="font-size:.88em;background:#f1f5f9;padding:1px 5px;border-radius:3px">${esc(deptCode)}</code>
+                           ออกจาก Project <b>${esc(PROJECT_CODE)}</b>?`,
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'ลบออก',
+                    cancelButtonText: 'ยกเลิก',
+                    confirmButtonColor: '#dc2626',
+                    cancelButtonColor: '#6b7280',
+                });
+                if (!result.isConfirmed) return;
+                try {
+                    await postForm('/Settings/Projects/RemoveDepartment', {
+                        projectCode: PROJECT_CODE,
+                        deptCode,
+                        budgetType,
+                    });
+                    await showSuccess(`ลบแผนก "${deptName}" เรียบร้อยแล้ว`);
+                    location.reload();
+                } catch (e) {
+                    showError(e.message);
+                }
+            });
+        });
+
+        // ── Add Department ─────────────────────────────────────────────────────
+
+        const btnAddDept = document.getElementById('btnAddDept');
+        if (btnAddDept) {
+            btnAddDept.addEventListener('click', async () => {
+                // Pre-load department options before showing dialog
+                let optionsHtml = '<option value="">— กำลังโหลด… —</option>';
+                try {
+                    const res   = await fetch(window.apiUrl('Settings/GetActiveDepartments'));
+                    const items = await res.json();
+                    optionsHtml = '<option value="">— เลือกแผนก —</option>' +
+                        items.map(d =>
+                            `<option value="${d.mapId}">${esc(d.label)}</option>`
+                        ).join('');
+                } catch {
+                    optionsHtml = '<option value="">— ไม่สามารถโหลดข้อมูลได้ —</option>';
+                }
+
+                const { value: mapId } = await Swal.fire({
+                    title: `เพิ่มแผนกให้ ${esc(PROJECT_CODE)}`,
+                    html: `
+                        <div style="margin-bottom:6px">
+                            <label style="font-size:.85rem;font-weight:600;color:#374151;display:block;text-align:left">
+                                แผนก <span style="color:#dc2626">*</span>
+                            </label>
+                        </div>
+                        <select id="swal-dept-sel"
+                                style="width:100%;padding:8px 12px;border:1px solid #d1d5db;
+                                       border-radius:6px;font-size:.9rem;color:#374151;
+                                       background:#fff;outline:none">
+                            ${optionsHtml}
+                        </select>
+                    `,
+                    showCancelButton: true,
+                    confirmButtonText: 'บันทึก',
+                    cancelButtonText: 'ยกเลิก',
+                    confirmButtonColor: '#1e3a8a',
+                    cancelButtonColor: '#6b7280',
+                    focusConfirm: false,
+                    preConfirm: () => {
+                        const v = document.getElementById('swal-dept-sel').value;
+                        if (!v) { Swal.showValidationMessage('กรุณาเลือกแผนก'); return false; }
+                        return parseInt(v, 10);
+                    },
+                });
+                if (!mapId) return;
+                try {
+                    await postForm('/Settings/Projects/AddDepartment', {
+                        projectCode: PROJECT_CODE,
+                        mapId,
+                    });
+                    await showSuccess('เพิ่มแผนกเรียบร้อยแล้ว');
+                    location.reload();
+                } catch (e) {
+                    showError(e.message);
+                }
+            });
+        }
+
+    })();
+    </script>
+}

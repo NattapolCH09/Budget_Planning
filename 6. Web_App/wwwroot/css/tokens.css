@@ -1,0 +1,32 @@
+﻿/* ================= Theme palette ================= */
+:root {
+    /* Core */
+    --primary: #fbde14;
+    --dark: #001866;
+    --positive: #1DB954;
+    --negative: #E63946;
+    --bg: #F3F4F6;
+    --muted: #6B7280;
+    --text: #111827;
+    --white: #ffffff;
+    /* Derived */
+    --panel: #ffffff;
+    --panel-ink: #E5E7EB;
+    /* Aliases (รองรับโค้ดเดิม) */
+    --brand: var(--primary);
+    --accent: var(--dark);
+    /* Sidebar sizes */
+    --sidebar-collapsed: 80px;
+    --sidebar-expanded: 260px;
+    /* Compact tune */
+    --icon-size: 20px;
+    --icon-box: 36px;
+    --gap-y: 6px;
+    /* === Added (from stepper styles) === */
+    --card: var(--panel); /* เดิมใช้ --card → map มาที่ --panel */
+    --primary-2: #002a99; /* เฉดเข้มของ --dark สำหรับปุ่ม hover ฯลฯ */
+    --border: var(--panel-ink); /* เดิมใช้ --border → map มาที่เส้นของ panel */
+    --ok: var(--positive); /* เดิมใช้ --ok → map มาที่สีบวกหลัก */
+    --warn: #b45309; /* สีเตือน (ไม่มีในชุดเดิม) */
+    --lock: #d1d5db; /* สีช่อง lock/disabled */
+}

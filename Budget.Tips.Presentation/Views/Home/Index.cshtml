@@ -1,0 +1,171 @@
+﻿@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<div class="dash-container">
+    <div class="card dash-main-card">
+        <section class="dash">
+            <!-- Header -->
+            <div class="dash-head">
+                <div>
+                    <h2 class="dash-title">Dashboard</h2>
+                    <div class="dash-sub">สรุปภาพรวม Budget / Actual / Forecast / BAU / Project</div>
+                </div>
+                <div class="dash-actions">
+                    <button class="btn-outline" type="button" onclick="resetDashFilters()">
+                        Reset Filters
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="card dash-filters">
+                <div class="dash-filter-grid">
+                    <div class="frow">
+                        <label class="flabel">ปีงบประมาณ</label>
+                        <select class="finput" id="fYear"></select>
+                    </div>
+
+                    <div class="frow">
+                        <label class="flabel">แผนก</label>
+                        <select class="finput" id="fDept"></select>
+                    </div>
+
+                    <div class="frow">
+                        <label class="flabel">ประเภท</label>
+                        <select class="finput" id="fType">
+                            <option value="ALL">ทั้งหมด</option>
+                            <option value="BAU">BAU</option>
+                            <option value="PROJECT">PROJECT</option>
+                        </select>
+                    </div>
+
+                    <div class="frow">
+                        <label class="flabel">ชื่อ Project</label>
+                        <select class="finput" id="fProject"></select>
+                    </div>
+
+                    <div class="frow">
+                        <label class="flabel">สถานะ</label>
+                        <select class="finput" id="fStatus">
+                            <option value="ALL">ทั้งหมด</option>
+                            <option value="DRAFT">DRAFT</option>
+                            <option value="IN_REVIEW">SUBMIT</option>
+                            <option value="EDITING">EDITING</option>
+                            <option value="APPROVED">APPROVED</option>
+                            <option value="REJECTED">REJECTED</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI Cards -->
+            <div class="dash-kpis">
+                <div class="card kpi">
+                    <div class="kpi-label">Total Budget <span class="kpi-label-year" id="kpiYearBudget"></span></div>
+                    <div class="kpi-value" id="kpiBudget">—</div>
+                </div>
+
+                <div class="card kpi">
+                    <div class="kpi-label">Actual (YTD) <span class="kpi-label-year" id="kpiYearActual"></span></div>
+                    <div class="kpi-value" id="kpiActual">—</div>
+                </div>
+
+                <div class="card kpi">
+                    <div class="kpi-label">Forecast (YTD) <span class="kpi-label-year" id="kpiYearForecast"></span></div>
+                    <div class="kpi-value" id="kpiForecast">—</div>
+                </div>
+
+                <div class="card kpi">
+                    <div class="kpi-label">Remaining <span class="kpi-label-year" id="kpiYearRemain"></span></div>
+                    <div class="kpi-value" id="kpiRemain">—</div>
+                </div>
+            </div>
+
+            <div class="card dash-multiyear">
+
+                <div class="chart-head">
+                    <div class="chart-title">Multi-Year Budget Overview</div>
+                </div>
+
+                <div class="multiyear-grid">
+
+                    <div class="year-card" id="myCard0">
+                        <div class="year-title"  id="myLabel0">—</div>
+                        <div class="year-budget" id="myValue0">—</div>
+                        <div class="year-sub"    id="mySub0">Budget</div>
+                    </div>
+
+                    <div class="year-card" id="myCard1">
+                        <div class="year-title"  id="myLabel1">—</div>
+                        <div class="year-budget" id="myValue1">—</div>
+                        <div class="year-sub"    id="mySub1">Planned</div>
+                    </div>
+
+                    <div class="year-card" id="myCard2">
+                        <div class="year-title"  id="myLabel2">—</div>
+                        <div class="year-budget" id="myValue2">—</div>
+                        <div class="year-sub"    id="mySub2">Planned</div>
+                    </div>
+
+                </div>
+
+            </div>
+            <!-- Table -->
+            <div class="card dash-table">
+                <div class="chart-head" style="margin-bottom:8px">
+                    <div class="chart-title">รายการงบประมาณ</div>
+                    <div class="chart-sub">แสดงตาม filter</div>
+                </div>
+
+                <div class="table-wrap">
+                    <div class="table-scroll">
+                        <table class="bt">
+                            @* Header mirrors the Create/Edit Step 2 grid's year-group treatment
+                               (table.css .th-year-now/.th-year-requested/.th-year-next): sticky
+                               label col + CURRENT year (4 sub-cols) + 3 single-Budget year groups.
+                               Year labels are placeholders — dashboard.js renderDashTableHeaders()
+                               fills them from the selected ปีงบประมาณ filter on every load. *@
+                            <colgroup>
+                                <col style="width:230px" />
+                                <col style="width:90px" />
+                                <col style="width:130px" /><col style="width:130px" />
+                                <col style="width:130px" /><col style="width:130px" />
+                                <col style="width:130px" />
+                                <col style="width:130px" /><col style="width:130px" />
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th class="th-cat td-sticky" rowspan="2" scope="col">รายละเอียด</th>
+                                    <th class="th-cat" rowspan="2" scope="col" style="text-align:center">ประเภท</th>
+                                    <th id="dashHdrCy" class="th-year-now" colspan="4" scope="colgroup">— (CURRENT)</th>
+                                    <th id="dashHdrY1" class="th-year-requested" scope="col">—</th>
+                                    <th id="dashHdrY2" class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col">—</th>
+                                    <th id="dashHdrY3" class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col">—</th>
+                                </tr>
+                                <tr>
+                                    <th class="th-sub th-sub-now" scope="col">Budget</th>
+                                    <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Actual</th>
+                                    <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Forecast</th>
+                                    <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Remaining</th>
+                                    <th class="th-sub th-sub-requested" scope="col">Budget</th>
+                                    <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                                    <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dashTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </div>
+</div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/pages/dashboard/index.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script src="~/js/pages/dashboard/dashboard.js" asp-append-version="true"></script>
+}

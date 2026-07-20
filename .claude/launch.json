@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "budget-tips-presentation",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "Budget.Tips.Presentation", "--urls", "http://localhost:5102"],
+      "port": 5102
+    }
+  ]
+}

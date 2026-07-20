@@ -1,0 +1,67 @@
+/* ---------- Toolbar ---------- */
+.bt-toolbar {
+    position: sticky;
+    top: 8px;
+    z-index: 5;
+}
+
+.bt-toolbar-grid {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(180px,220px) minmax(140px,180px) 1fr auto;
+    align-items: end;
+}
+
+.bt-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+/* Filters layout */
+.filters-grid {
+    display: grid;
+    grid-template-columns: 260px 200px 1fr auto;
+    gap: 12px;
+    align-items: end;
+}
+
+.filters-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.bt-filters {
+    display: grid;
+    grid-template-columns: minmax(220px,260px) minmax(160px,200px) 1fr;
+    gap: 12px;
+    align-items: end;
+}
+
+.bt-actions-vert {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-end;
+}
+
+/* Toolbar layout 2 column */
+.bt-toolbar-2col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    align-items: end;
+}
+
+.bt-filters-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: end;
+}
+
+    .bt-filters-col .bt-actions {
+        grid-column: 1 / -1;
+        display: flex;
+        justify-content: flex-end;
+    }

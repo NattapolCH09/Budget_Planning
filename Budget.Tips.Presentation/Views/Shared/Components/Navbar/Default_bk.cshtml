@@ -1,0 +1,14 @@
+﻿@model Budget.Tips.Presentation.ViewComponents.NavbarViewComponent.NavbarVm
+<header class="bt-navbar">
+  <div class="bt-left">
+    <button class="bt-btn" type="button" title="Toggle Sidebar" aria-label="Toggle sidebar" id="bt-toggle">☰</button>
+        <div class="bt-title">@(ViewContext.ViewData["Title"] ?? "Dashboard")</div>
+  </div>
+    <div class="bt-right" style="padding-top : 10px;">
+    <span class="bt-user">@Model.EmployeeName</span> 
+        <span class="bt-user">: @Model.Department</span>
+  </div>
+</header>
+
+
+

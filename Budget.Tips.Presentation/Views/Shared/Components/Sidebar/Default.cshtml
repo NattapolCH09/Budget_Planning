@@ -1,0 +1,98 @@
+@* ============================================================
+   Sidebar.cshtml — Budget Tips Sidebar ViewComponent
+   CSS: theme.css, sidebar.css
+   ============================================================ *@
+@model Budget.Tips.Presentation.ViewComponents.SidebarViewComponent.SidebarVm
+@{
+    var current = (ViewContext.HttpContext.Request.Path.Value ?? "/").ToLowerInvariant();
+}
+
+<aside class="sidebar" id="bt-sidebar" role="complementary" aria-label="เมนูหลัก">
+
+    @* {{!-- ── Brand ─────────────────────────────────────────── --}} *@
+    <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+            <img src="~/images/logo.png" alt="" class="brand-logo" asp-append-version="true" />
+        </div>
+        <span class="brand-text">ระบบจัดการงบประมาณ</span>
+    </div>
+
+    @* {{!-- ── Navigation ──────────────────────────────────────── --}} *@
+    <nav class="nav" role="navigation" aria-label="Sidebar navigation">
+
+        @{
+            string? currentSection = null;
+        }
+
+        @foreach (var m in Model.Menu)
+        {
+            var href = (m.Path ?? "/").ToLowerInvariant();
+
+            if (!href.StartsWith("/"))
+                href = "/" + href;
+
+            var isActive = current == href || (href != "/" && current.StartsWith(href));
+
+            if (!string.IsNullOrWhiteSpace(m.Section) && m.Section != currentSection)
+            {
+                currentSection = m.Section;
+                <span class="nav-section">@m.Section</span>
+            }
+
+            <a class="nav-item @(isActive ? "active" : null)"
+               href="@Url.Content("~" + href)"
+               title="@m.Title"
+               aria-current="@(isActive ? "page" : null)">
+
+                <span class="nav-icon">
+                    @if (!string.IsNullOrWhiteSpace(m.Icon))
+                    {
+                        <i class="@m.Icon"></i>
+                    }
+                    else
+                    {
+                        <i class="fa-solid fa-circle-small"></i>
+                    }
+                </span>
+
+                <span class="nav-text">@m.Title</span>
+            </a>
+
+            if (m.HasDividerAfter)
+            {
+                <div class="nav-divider"></div>
+            }
+        }
+    </nav>
+
+    @* {{!-- ── Sidebar Footer ─────────────────────────────────── --}} *@
+    <div class="sidebar-footer">
+        <div class="sidebar-user"
+             role="button"
+             tabindex="0"
+             aria-label="ข้อมูลผู้ใช้งาน">
+
+            <div class="sidebar-avatar" aria-hidden="true">
+                @if (!string.IsNullOrWhiteSpace(Model.AvatarUrl) && Model.AvatarUrl != "-")
+                {
+                    <img src="@Model.AvatarUrl"
+                         alt="@Model.EmployeeName"
+                         loading="lazy" />
+                }
+                else
+                {
+                    @(Model.EmployeeName?.Length > 0
+                        ? Model.EmployeeName[0].ToString().ToUpper()
+                        : "U")
+                }
+            </div>
+
+            <div class="sidebar-user-info">
+                <div class="sidebar-user-name">@Model.EmployeeName</div>
+                <div class="sidebar-user-role">@Model.Department</div>
+            </div>
+
+        </div>
+    </div>
+
+</aside>

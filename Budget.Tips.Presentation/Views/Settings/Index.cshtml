@@ -1,0 +1,109 @@
+﻿@inject Budget.Tips.Application.Abstractions.ITestModeService TestMode
+@{
+    ViewData["Title"] = "Settings";
+    Layout = "_Layout";
+}
+
+<div class="settings-container">
+
+    <div class="card settings-card" role="region" aria-label="เมนูตั้งค่า">
+
+        <div class="bt-card-header settings-header">
+            <div>
+                <h2 class="bt-page-title">System Settings</h2>
+                <div class="settings-subtitle">
+                    จัดการค่าระบบ สิทธิ์ผู้ใช้งาน และโครงสร้างองค์กร
+                </div>
+            </div>
+        </div>
+
+        <div class="setting-grid">
+
+            <!-- Departments -->
+            <a href="@Url.Action("Index","Departments")" class="setting-tile" title="จัดการแผนก">
+                <div class="setting-icon">
+                    <i class="fa-solid fa-sitemap"></i>
+                </div>
+
+                <div class="setting-content">
+                    <div class="setting-title">จัดการแผนก</div>
+                    <div class="setting-desc">
+                        เพิ่ม แก้ไข และจัดการโครงสร้างแผนก
+                    </div>
+                </div>
+            </a>
+
+
+            <!-- Projects -->
+            <a href="@Url.Action("Index","Projects")" class="setting-tile" title="จัดการ Project">
+                <div class="setting-icon">
+                    <i class="fa-solid fa-diagram-project"></i>
+                </div>
+
+                <div class="setting-content">
+                    <div class="setting-title">จัดการ Project</div>
+                    <div class="setting-desc">
+                        เพิ่ม แก้ไข และกำหนดแผนกให้ Project
+                    </div>
+                </div>
+            </a>
+
+
+            <!-- Users (was: User Roles placeholder; now wired to real CRUD) -->
+            <a href="@Url.Action("Index","Users")" class="setting-tile" title="จัดการสิทธิ์ผู้ใช้งาน">
+                <div class="setting-icon">
+                    <i class="fa-solid fa-user-shield"></i>
+                </div>
+
+                <div class="setting-content">
+                    <div class="setting-title">สิทธิ์ผู้ใช้งาน</div>
+                    <div class="setting-desc">
+                        เพิ่ม / แก้ Role / จัดการแผนกของ User
+                    </div>
+                </div>
+            </a>
+
+
+            @* Monitoring — Admin only (matches MonitoringController's [AdminOnly] filter). *@
+            @if (TestMode.CanSeeMonitoring)
+            {
+                <a href="@Url.Action("Index","Monitoring")" class="setting-tile" title="Monitoring">
+                    <div class="setting-icon">
+                        <i class="fa-solid fa-chart-line"></i>
+                    </div>
+
+                    <div class="setting-content">
+                        <div class="setting-title">Monitoring</div>
+                        <div class="setting-desc">
+                            ตรวจสอบการทำงานของระบบ
+                        </div>
+                    </div>
+                </a>
+            }
+
+
+            @* Mail Settings — Admin only (matches MailController's [AdminOnly] filter, same gate as Monitoring). *@
+            @if (TestMode.CanSeeMonitoring)
+            {
+                <a href="@Url.Action("Index","Mail")" class="setting-tile" title="ตั้งค่าอีเมล">
+                    <div class="setting-icon">
+                        <i class="fa-solid fa-envelope"></i>
+                    </div>
+
+                    <div class="setting-content">
+                        <div class="setting-title">ตั้งค่าอีเมล</div>
+                        <div class="setting-desc">
+                            ตั้งค่า SMTP · ทดสอบส่งเมล · ข้อความแจ้งเตือน
+                        </div>
+                    </div>
+                </a>
+            }
+
+        </div>
+
+    </div>
+
+</div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/pages/setting/index.css" asp-append-version="true" />
+}

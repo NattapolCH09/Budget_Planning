@@ -1,0 +1,35 @@
+﻿/* ---------- Utilities ---------- */
+.text-muted {
+    color: var(--muted);
+}
+
+.stat-positive {
+    color: var(--positive);
+}
+
+.stat-negative {
+    color: var(--negative);
+}
+
+
+/* ===== Grid utilities (พื้นฐาน) ===== */
+.grid {
+    display: grid;
+}
+
+.grid-cols-1 {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+/* มีแล้วข้ามได้ แต่ใส่ให้ครบ */
+.gap-6 {
+    gap: 1.5rem;
+}
+/* 24px */
+.gap-3 {
+    gap: 0.75rem;
+}
+/* 12px */
+.flex {
+    display: flex;
+}

@@ -1,0 +1,241 @@
+/* ── Page layout ─────────────────────────────────────────────────────────── */
+.rp-page { padding: 2rem; }
+.rp-header { margin-bottom: 1.5rem; }
+.rp-title { font-size: 1.5rem; font-weight: 700; margin: 0; }
+.rp-subtitle { color: #6b7280; margin: 0.25rem 0 0; }
+
+/* ── Card ────────────────────────────────────────────────────────────────── */
+.rp-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 1.5rem; max-width: 640px; }
+.rp-card-head { font-size: 1.05rem; font-weight: 600; margin-bottom: 1.25rem; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.75rem; }
+
+/* ── Form fields ─────────────────────────────────────────────────────────── */
+.rp-field { margin-bottom: 1rem; }
+.rp-field label { display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.35rem; color: #374151; }
+.rp-field select,
+.rp-field input[type="text"] { width: 100%; padding: 0.5rem 0.75rem; border: 1px solid #d1d5db; border-radius: 0.375rem; font-size: 0.875rem; outline: none; transition: border-color .15s, opacity .2s; }
+.rp-field select:focus,
+.rp-field input[type="text"]:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,.25); }
+.rp-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.rp-error { color: #dc2626; font-size: 0.8125rem; margin-top: 0.25rem; }
+.rp-error:empty { display: none; }
+
+/* ── Field lock state (applied during in-flight request) ─────────────────── */
+.rp-fields--locked select,
+.rp-fields--locked input[type="text"] {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+/* ── Actions + button ────────────────────────────────────────────────────── */
+.rp-actions { margin-top: 1.5rem; display: flex; gap: 0.75rem; align-items: center; }
+.btn-primary { padding: 0.5rem 1.25rem; background: #2563eb; color: #fff; border: none; border-radius: 0.375rem; font-size: 0.875rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; }
+.btn-primary:hover { background: #1d4ed8; }
+.btn-primary:disabled { opacity: .6; cursor: not-allowed; }
+
+/* CSS spinner — used while loading (no FA icon dependency) */
+.rp-spinner {
+    display: inline-block;
+    width:  0.9em;
+    height: 0.9em;
+    border: 2px solid rgba(255,255,255,.4);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: rp-spin .7s linear infinite;
+    flex-shrink: 0;
+}
+@keyframes rp-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ── Validation summary (server-rendered) ────────────────────────────────── */
+.validation-summary-errors ul { margin: 0; padding: 0 0 0 1.25rem; }
+.validation-summary-errors { background: #fef2f2; border: 1px solid #fecaca; border-radius: 0.375rem; padding: 0.75rem 1rem; margin-bottom: 1rem; color: #991b1b; font-size: 0.875rem; }
+
+/* ── Status banner ───────────────────────────────────────────────────────── */
+@keyframes rp-status-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0);   }
+}
+@keyframes rp-status-out {
+    from { opacity: 1; }
+    to   { opacity: 0; }
+}
+
+.rp-status {
+    margin-top: 0.75rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    animation: rp-status-in .25s ease both;
+}
+.rp-status--success { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+.rp-status--error   { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+.rp-status--fading  { animation: rp-status-out .4s ease forwards; }
+
+/* ── Progress modal ───────────────────────────────────────────────────────── */
+.rp-modal {
+    position: fixed; inset: 0;
+    background: rgba(0, 0, 0, .45);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000;
+}
+.rp-modal[hidden] { display: none; }
+
+.rp-modal-box {
+    background: #fff;
+    border-radius: .5rem;
+    padding: 2rem 2.25rem;
+    width: 440px; max-width: 92vw;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+}
+
+.rp-modal-header {
+    display: flex; align-items: center; gap: .6rem;
+    margin-bottom: .9rem;
+}
+
+.rp-modal-title {
+    font-size: 1.05rem; font-weight: 700; color: #111827;
+}
+
+.rp-modal-step {
+    font-size: .875rem; color: #4b5563;
+    margin-bottom: .75rem; min-height: 1.3rem;
+}
+
+/* ── Progress bar ────────────────────────────────────────────────────────── */
+.rp-progress-track {
+    height: .625rem; background: #e5e7eb;
+    border-radius: 99px; overflow: hidden;
+    margin-bottom: .4rem;
+}
+
+.rp-progress-bar {
+    height: 100%; background: #2563eb;
+    border-radius: 99px;
+    transition: width .35s ease;
+    will-change: width;
+}
+
+.rp-progress-pct {
+    text-align: right; font-size: .8125rem; color: #6b7280;
+}
+
+/* ── Blue spinner (for inside modal on white background) ─────────────────── */
+.rp-spinner--blue {
+    display: inline-block;
+    width:  1em; height: 1em;
+    border: 2px solid rgba(37, 99, 235, .25);
+    border-top-color: #2563eb;
+    border-radius: 50%;
+    animation: rp-spin .7s linear infinite;
+    flex-shrink: 0;
+}
+.rp-spinner--blue[hidden] { display: none; }
+
+/* ── Modal error text ────────────────────────────────────────────────────── */
+.rp-modal-error {
+    margin-top: .75rem;
+    padding: .5rem .75rem;
+    background: #fef2f2; border: 1px solid #fecaca;
+    border-radius: .375rem;
+    color: #991b1b; font-size: .875rem;
+}
+
+/* ── Modal close button ──────────────────────────────────────────────────── */
+.rp-modal-actions {
+    margin-top: 1.25rem; text-align: right;
+}
+
+.btn-outline {
+    padding: .4rem 1rem;
+    border: 1px solid #d1d5db; border-radius: .375rem;
+    background: #fff; font-size: .875rem; cursor: pointer; color: #374151;
+    transition: background .15s;
+}
+.btn-outline:hover { background: #f9fafb; }
+
+/* ══ Reviewer approval console ═══════════════════════════════════════════════ */
+.rc-console { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 1.5rem 1.75rem; margin: 1.25rem; }
+.rc-header { margin-bottom: 1rem; }
+.rc-header-actions { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 1.5rem; }
+/* display:contents flattens the form so its fields + Excel button sit in the same
+   flex row as the Approve button — no nested wrapping, all bottom-aligned. */
+.rc-gen-form { display: contents; }
+.rc-fields { display: flex; gap: 12px; flex-wrap: wrap; }
+.rc-field { display: flex; flex-direction: column; gap: 4px; }
+.rc-field label { font-size: .75rem; color: #6b7280; }
+.rc-field select { height: 40px; box-sizing: border-box; padding: 0 .75rem; border: 1px solid #d1d5db; border-radius: .5rem; font-size: .875rem; outline: none; background: #fff; min-width: 150px; }
+.rc-field select:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,.25); }
+.rc-fields--locked select { opacity: .5; pointer-events: none; }
+
+.rc-btn { height: 40px; box-sizing: border-box; padding: 0 1.1rem; border-radius: .5rem; font-size: .875rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: .5rem; border: 1px solid transparent; white-space: nowrap; }
+.rc-btn--primary { background: #2563eb; color: #fff; }
+.rc-btn--primary:hover { background: #1d4ed8; }
+.rc-btn--approve { background: #16a34a; color: #fff; }
+.rc-btn--approve:hover { background: #15803d; }
+.rc-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.rc-section-label { font-size: .8125rem; color: #9ca3af; margin: 1.25rem 0 .5rem; display: flex; align-items: center; gap: 8px; }
+.rc-phase-tag { font-size: .6875rem; color: #92400e; background: #fff7ed; border: 1px solid #fcd9a8; border-radius: 99px; padding: 1px 8px; }
+
+.rc-kpi-grid { display: grid; gap: 12px; }
+.rc-kpi-grid--amount { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.rc-kpi-grid--count { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.rc-kpi { position: relative; background: #f8fafc; border: 1px solid #eef0f3; border-radius: .625rem; padding: 16px; overflow: hidden; }
+.rc-kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: #cbd5e1; }
+.rc-kpi-label { font-size: .8125rem; color: #6b7280; }
+.rc-kpi-value { font-size: 1.625rem; font-weight: 700; margin-top: 4px; color: #111827; line-height: 1.2; }
+.rc-kpi-grid--count .rc-kpi { padding: 14px 16px; }
+.rc-kpi-grid--count .rc-kpi-value { font-size: 1.5rem; }
+
+/* Accent — colored top bar + matching value color */
+.rc-kpi--navy::before  { background: #1e3a8a; } .rc-kpi--navy  .rc-kpi-value { color: #1e3a8a; }
+.rc-kpi--blue::before  { background: #2563eb; } .rc-kpi--blue  .rc-kpi-value { color: #2563eb; }
+.rc-kpi--sky::before   { background: #0ea5e9; } .rc-kpi--sky   .rc-kpi-value { color: #0284c7; }
+.rc-kpi--green::before { background: #16a34a; } .rc-kpi--green .rc-kpi-value { color: #16a34a; }
+.rc-kpi--amber::before { background: #f59e0b; } .rc-kpi--amber .rc-kpi-value { color: #d97706; }
+.rc-kpi--slate::before { background: #94a3b8; } .rc-kpi--slate .rc-kpi-value { color: #475569; }
+
+.rc-editing-row { margin-bottom: 10px; }
+.rc-editing-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 11px; border-radius: 999px; background: #fff7ed; border: 1px solid #fcd9a8; color: #92400e; font-size: .8125rem; font-weight: 600; cursor: pointer; }
+.rc-editing-pill:hover { background: #ffedd5; }
+.rc-editing-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #f59e0b; color: #fff; font-size: .75rem; }
+
+.rc-checklist-tools { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.rc-search { position: relative; flex: 1; min-width: 200px; }
+.rc-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #9ca3af; font-size: .8125rem; }
+.rc-search input { width: 100%; padding: .5rem .75rem .5rem 32px; border: 1px solid #d1d5db; border-radius: .375rem; font-size: .875rem; outline: none; }
+.rc-search input:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,.25); }
+.rc-checklist-tools select { padding: .5rem .75rem; border: 1px solid #d1d5db; border-radius: .375rem; font-size: .875rem; outline: none; background: #fff; }
+
+.rc-checklist { border: 1px solid #e5e7eb; border-radius: .625rem; overflow: hidden; }
+.rc-dept + .rc-dept { border-top: 1px solid #e5e7eb; }
+.rc-dept-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; background: #f8fafc; border: none; cursor: pointer; text-align: left; font-size: .875rem; color: #111827; }
+.rc-dept-head:hover { background: #f1f5f9; }
+.rc-dept-name { display: inline-flex; align-items: center; gap: 8px; }
+.rc-chev { color: #9ca3af; font-size: .75rem; transition: transform .15s; }
+.rc-dept-sum { font-size: .75rem; color: #6b7280; }
+.rc-dept-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.rc-dept-stat { font-size: .6875rem; padding: 2px 8px; border-radius: .375rem; white-space: nowrap; }
+.rc-dept-body { background: #fff; padding: 4px 14px 10px 36px; }
+.rc-proj { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; }
+.rc-proj:last-child { border-bottom: none; }
+.rc-proj-name { font-size: .8125rem; color: #374151; }
+.rc-bdg { font-size: .6875rem; padding: 3px 10px; border-radius: .375rem; white-space: nowrap; }
+.rc-bdg--review { background: #eff6ff; color: #1d4ed8; }
+.rc-bdg--editing { background: #fff7ed; color: #92400e; }
+.rc-bdg--approved { background: #f0fdf4; color: #166534; }
+.rc-bdg--draft { background: #f3f4f6; color: #4b5563; }
+.rc-bdg--waiting { background: #f1f5f9; color: #475569; }
+.rc-bdg--rejected { background: #fef2f2; color: #991b1b; }
+
+.rc-empty { padding: 24px; text-align: center; color: #9ca3af; font-size: .875rem; border: 1px solid #e5e7eb; border-radius: .625rem; }
+
+/* Lazy-loading skeleton */
+.rc-checklist-skeleton { display: flex; flex-direction: column; gap: 8px; }
+.rc-sk-row { height: 44px; border-radius: .5rem; background: linear-gradient(90deg, #f3f4f6 25%, #e9ebee 37%, #f3f4f6 63%); background-size: 400% 100%; animation: rc-shimmer 1.2s ease-in-out infinite; }
+@keyframes rc-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }

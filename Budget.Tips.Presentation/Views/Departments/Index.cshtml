@@ -1,0 +1,223 @@
+@{
+    ViewData["Title"] = "จัดการแผนก";
+    Layout = "_Layout";
+}
+
+<div class="bt-content">
+
+    <!-- ===== Table card ===== -->
+    <div class="card">
+        <div class="bt-card-header">
+            <div>
+                <h2 class="bt-page-title">จัดการแผนก</h2>
+                <p style="margin:0;color:#64748b;font-size:.85rem">กลุ่มแผนก (MAP_ID) และประวัติรหัส</p>
+            </div>
+            <div class="bt-card-actions">
+                <!-- status filter -->
+                <div class="dm-radio-group">
+                    <label class="dm-radio-label">
+                        <input type="radio" name="fStatus" value="" checked /> ทั้งหมด
+                    </label>
+                    <label class="dm-radio-label">
+                        <input type="radio" name="fStatus" value="active" /> ใช้งาน
+                    </label>
+                    <label class="dm-radio-label">
+                        <input type="radio" name="fStatus" value="inactive" /> ปิดใช้งาน
+                    </label>
+                </div>
+
+                <!-- inline search -->
+                <div class="bt-input-icon" style="min-width:220px">
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                    <input id="fQ" class="bt-input" type="text"
+                           placeholder="ค้นหาชื่อ / รหัส" autocomplete="off" />
+                    <button id="btnClearQ" class="bt-clear" type="button" aria-label="ล้างคำค้น">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+
+                <!-- add button -->
+                <button class="bt-btn-primary" id="btnOpenAdd" type="button">
+                    <i class="fa-solid fa-plus"></i><span>&nbsp;เพิ่มแผนก</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- table -->
+        <table class="bt-table sortable">
+            <thead>
+                <tr>
+                    <th style="width:80px">MAP ID</th>
+                    <th>ชื่อแผนก</th>
+                    <th style="width:140px">รหัสล่าสุด</th>
+                    <th style="width:90px; text-align:center">สถานะ</th>
+                    <th style="width:80px; text-align:center">รหัสทั้งหมด</th>
+                    <th class="no-sort" style="width:110px; text-align:center">Action</th>
+                </tr>
+            </thead>
+            <tbody id="tbBody"></tbody>
+        </table>
+
+        <!-- Pager -->
+        <div class="bt-table-footer" role="navigation">
+            <div class="bt-page-info" id="pageInfo">—</div>
+            <div class="bt-pagination">
+                <button class="bt-page-btn" id="btnFirst">«</button>
+                <button class="bt-page-btn" id="btnPrev">‹</button>
+                <div class="bt-page-numbers" id="pageNumbers"></div>
+                <button class="bt-page-btn" id="btnNext">›</button>
+                <button class="bt-page-btn" id="btnLast">»</button>
+                <div style="display:flex;align-items:center;gap:6px;margin-left:8px">
+                    <label for="pageSize">ต่อหน้า</label>
+                    <select id="pageSize" class="bt-input bt-select">
+                        <option>10</option><option>20</option>
+                        <option>50</option><option>100</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /bt-content -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     2-Step Modal: เพิ่มแผนก
+     Step 1: choose type | Step 2A: Case A | Step 2B: Case B
+     ═══════════════════════════════════════════════════════════ -->
+<div id="modalAddDept" class="dm-modal" role="dialog" aria-modal="true"
+     aria-label="เพิ่มแผนก" hidden>
+    <div class="dm-modal-box">
+
+        <!-- header -->
+        <div class="dm-modal-head">
+            <span class="dm-modal-title" id="addModalTitle">เพิ่มแผนก</span>
+            <button class="dm-modal-close" id="btnCloseAdd" type="button" aria-label="ปิด">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <!-- ── Step 1: choose type ── -->
+        <div id="addStep1" class="dm-modal-body">
+            <p style="margin:0 0 16px;color:#64748b;font-size:.88rem">
+                เลือกประเภทการเพิ่มแผนก
+            </p>
+            <div class="dm-choice-grid">
+                <button class="dm-choice-card" id="choiceNew" type="button">
+                    <div class="dm-choice-icon">🆕</div>
+                    <div class="dm-choice-label">แผนกใหม่</div>
+                    <div class="dm-choice-desc">สร้างกลุ่มแผนกและรหัสใหม่ทั้งหมด</div>
+                </button>
+                <button class="dm-choice-card" id="choiceReorg" type="button">
+                    <div class="dm-choice-icon">🔄</div>
+                    <div class="dm-choice-label">Reorg แผนกเดิม</div>
+                    <div class="dm-choice-desc">เพิ่มรหัสใหม่ให้กลุ่มแผนกที่มีอยู่แล้ว</div>
+                </button>
+            </div>
+        </div>
+
+        <!-- ── Step 2A: Case A — brand new dept ── -->
+        <div id="addStep2a" class="dm-modal-body" hidden>
+            <div class="bt-field">
+                <label for="aMapName">ชื่อแผนก <span class="req">*</span></label>
+                <input id="aMapName" class="bt-input w-full" type="text"
+                       maxlength="200" placeholder="ชื่อแผนกภาษาไทย / English" />
+                <div class="dm-field-err" id="errAMapName"></div>
+            </div>
+            <div class="bt-field" style="margin-top:12px">
+                <label for="aDeptCode">รหัสแผนก <span class="req">*</span></label>
+                <input id="aDeptCode" class="bt-input w-full" type="text"
+                       maxlength="50" placeholder="เช่น CMOMN001 (A–Z, a–z, 0–9 เท่านั้น)" />
+                <div class="dm-field-err" id="errADeptCode"></div>
+            </div>
+            <div class="dm-modal-err" id="errAGlobal" hidden></div>
+        </div>
+
+        <!-- ── Step 2B: Case B — reorg existing dept ── -->
+        <div id="addStep2b" class="dm-modal-body" hidden>
+            <div class="bt-field">
+                <label for="bSelectDept">เลือกแผนก <span class="req">*</span></label>
+                <select id="bSelectDept" class="bt-input w-full bt-select">
+                    <option value="">— กำลังโหลด… —</option>
+                </select>
+                <div class="dm-field-err" id="errBSelectDept"></div>
+            </div>
+            <div class="bt-field" style="margin-top:12px">
+                <label for="bMapName">ชื่อแผนก <span class="req">*</span></label>
+                <input id="bMapName" class="bt-input w-full" type="text"
+                       maxlength="200" placeholder="ชื่อแผนก (แก้ไขได้)" />
+                <div class="dm-field-err" id="errBMapName"></div>
+            </div>
+            <div class="bt-field" style="margin-top:12px">
+                <label for="bDeptCode">รหัสแผนกใหม่ <span class="req">*</span></label>
+                <input id="bDeptCode" class="bt-input w-full" type="text"
+                       maxlength="50" placeholder="เช่น BPMN001 (A–Z, a–z, 0–9 เท่านั้น)" />
+                <div class="dm-field-err" id="errBDeptCode"></div>
+            </div>
+            <div class="dm-modal-err" id="errBGlobal" hidden></div>
+        </div>
+
+        <!-- footer (hidden in step 1, shown in steps 2A/2B) -->
+        <div id="addModalFoot" class="dm-modal-foot" hidden>
+            <button class="bt-btn-secondary" id="btnAddBack" type="button">
+                <i class="fa-solid fa-arrow-left"></i> กลับ
+            </button>
+            <div style="flex:1"></div>
+            <button class="bt-btn-secondary" id="btnAddCancel" type="button">ยกเลิก</button>
+            <button class="bt-btn-primary"   id="btnAddSave"   type="button">บันทึก</button>
+        </div>
+
+    </div>
+</div>
+<div id="modalOverlay" class="dm-overlay" hidden></div>
+
+
+@section Styles {
+    <style>
+        /* ── Shared modal chrome ── */
+        .dm-overlay { position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000; }
+        .dm-modal   { position:fixed;inset:0;display:flex;align-items:center;
+                      justify-content:center;z-index:1001;padding:16px; }
+        .dm-modal-box { background:#fff;border-radius:10px;width:100%;max-width:520px;
+                        box-shadow:0 8px 32px rgba(0,0,0,.18);overflow:hidden; }
+        .dm-modal-head { display:flex;align-items:center;justify-content:space-between;
+                         padding:16px 20px;border-bottom:1px solid #e5e7eb; }
+        .dm-modal-title { font-weight:600;font-size:1rem; }
+        .dm-modal-close { background:none;border:none;cursor:pointer;color:#6b7280;
+                          padding:4px 6px;border-radius:4px; }
+        .dm-modal-close:hover { background:#f3f4f6; }
+        .dm-modal-body { padding:20px; }
+        .dm-modal-foot { padding:12px 20px;border-top:1px solid #e5e7eb;
+                         display:flex;align-items:center;gap:8px; }
+        .dm-field-err  { color:#dc2626;font-size:.78rem;margin-top:4px;min-height:1rem; }
+        .dm-modal-err  { margin-top:12px;padding:10px 14px;background:#fef2f2;
+                         border:1px solid #fecaca;border-radius:6px;
+                         color:#dc2626;font-size:.85rem; }
+        .req { color:#dc2626; }
+        /* ── Choice cards (Step 1) ── */
+        .dm-choice-grid { display:grid;grid-template-columns:1fr 1fr;gap:12px; }
+        .dm-choice-card { display:flex;flex-direction:column;align-items:center;
+                          padding:20px 16px;border:2px solid #e5e7eb;border-radius:8px;
+                          cursor:pointer;background:#fff;text-align:center;
+                          transition:border-color .15s,background .15s; }
+        .dm-choice-card:hover { border-color:#3b82f6;background:#eff6ff; }
+        .dm-choice-icon  { font-size:2rem;margin-bottom:8px; }
+        .dm-choice-label { font-weight:600;font-size:.95rem;margin-bottom:4px; }
+        .dm-choice-desc  { font-size:.8rem;color:#6b7280; }
+        /* ── Status filter radios ── */
+        .dm-radio-group { display:flex;gap:12px;align-items:center; }
+        .dm-radio-label { display:flex;align-items:center;gap:4px;font-size:.85rem;
+                          cursor:pointer;white-space:nowrap; }
+        /* ── Status badges ── */
+        .badge-active   { background:#dcfce7;color:#16a34a;padding:2px 8px;
+                          border-radius:999px;font-size:.78rem;font-weight:600; }
+        .badge-inactive { background:#f1f5f9;color:#64748b;padding:2px 8px;
+                          border-radius:999px;font-size:.78rem;font-weight:600; }
+        /* ── Force hidden attribute to win over display:flex on modal elements ── */
+        .dm-modal[hidden], .dm-overlay[hidden] { display: none !important; }
+    </style>
+}
+
+@section Scripts {
+    <script src="~/js/pages/department/dept-index.js" asp-append-version="true"></script>
+}

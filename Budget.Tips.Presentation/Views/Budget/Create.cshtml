@@ -1,0 +1,1025 @@
+@* ============================================================
+   BudgetWizard.cshtml — หน้า Budget Planning Wizard (3 Steps)
+   Layout: _Layout.cshtml
+   CSS:    wizard.css (via layout)
+   JS:     wizard.js  (via layout)
+   ============================================================ *@
+@using Budget.Tips.Application.ViewModels.Budget
+@model CreateBudgetVm
+@{
+    ViewData["Title"] = "Budget Planning Wizard";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+@* Data carrier for wizard.js — reads fiscal year and departments from here *@
+<div id="budget-wizard"
+     data-fiscal-year="@Model.CurrentFiscalYear"
+     data-departments='@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Metadata.Departments))'
+     style="display:none"></div>
+
+@* Autosave status pill — fixed top-right under navbar. Hidden by default
+   (display:none); wizard.js's btAutosaveUpdateIndicator toggles classes
+   pending / saving / saved / failed plus the icon + text. The retry
+   button only shows in 'failed' state. *@
+<div id="btAutosaveIndicator" class="bt-autosave-indicator" style="display:none" role="status" aria-live="polite">
+    <span class="bt-autosave-icon" aria-hidden="true"></span>
+    <span class="bt-autosave-text"></span>
+    <button type="button" class="bt-autosave-retry" style="display:none">ลองอีกครั้ง</button>
+</div>
+
+@* {{!-- ══ FILTER DRAWER ══════════════════════════════════════════ --}} *@
+<div class="drawer-overlay" id="drawerOverlay"      onclick="closeDrawer()"></div>
+<div class="drawer-overlay" id="brainDrawerOverlay" onclick="togglePanelFilter('brain')"></div>
+<div class="drawer-overlay" id="assetDrawerOverlay" onclick="togglePanelFilter('asset')"></div>
+<div class="filter-drawer" id="filterDrawer">
+    <div class="drawer-head">
+        <h3>ค้นหา</h3>
+        <button class="drawer-close" type="button" onclick="closeDrawer()" aria-label="ปิดค้นหา">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+    <div class="drawer-body">
+        <label class="drawer-label">Search</label>
+        <input id="filterSearch" class="drawer-input" placeholder="ค้นหาข้อมูล..." type="text" />
+
+        <label class="drawer-label">Entry Status</label>
+
+        <label class="drawer-radio selected">
+            <input checked name="filterStatus" type="radio" value="all" />
+            <span>ทั้งหมด</span>
+        </label>
+
+        <label class="drawer-radio">
+            <input name="filterStatus" type="radio" value="filled" />
+            <span>กรอกข้อมูลแล้ว</span>
+        </label>
+
+        <label class="drawer-radio">
+            <input name="filterStatus" type="radio" value="empty" />
+            <span>ยังไม่ได้กรอกข้อมูล</span>
+        </label>
+
+        <label class="drawer-label">งบประมาณปีปัจจุบัน</label>
+        <label class="drawer-radio selected">
+            <input checked name="filterBudget" type="radio" value="all" />
+            <span>ทั้งหมด</span>
+        </label>
+        <label class="drawer-radio">
+            <input name="filterBudget" type="radio" value="has" />
+            <span>มีงบประมาณปีปัจจุบัน</span>
+        </label>
+        <label class="drawer-radio">
+            <input name="filterBudget" type="radio" value="none" />
+            <span>ไม่มีงบประมาณปีปัจจุบัน</span>
+        </label>
+    </div>
+    <div class="drawer-footer">
+        <button class="btn-primary" type="button" style="justify-content:center" onclick="closeDrawer()">Apply</button>
+        <button class="btn-bordered" type="button" onclick="resetFilters()">Reset</button>
+    </div>
+</div>
+<!-- Panel filter drawers — must be outside .brain-panel to avoid transform/flex stacking issues -->
+<div id="brainFilterDrawer" class="filter-drawer">
+    <div class="drawer-head">
+        <h3>ค้นหา — สมองกล</h3>
+        <button class="drawer-close" type="button" onclick="togglePanelFilter('brain')" aria-label="ปิดค้นหา">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+    <div class="drawer-body">
+        <label class="drawer-label">Search</label>
+        <input type="text" id="brainFilterSearch" class="drawer-input" placeholder="ค้นหารายการ..." />
+        <label class="drawer-label">ประเภทสัญญา</label>
+        <div id="brainFilterTypeGroup">
+            <label class="drawer-radio">
+                <input type="radio" name="brainFilterType" value="all" checked />
+                <span>ทั้งหมด</span>
+            </label>
+        </div>
+    </div>
+    <div class="drawer-footer">
+        <button class="btn-primary" type="button" style="justify-content:center" onclick="togglePanelFilter('brain')">Apply</button>
+        <button class="btn-bordered" type="button" onclick="resetBrainFilters()">Reset</button>
+    </div>
+</div>
+<div id="assetFilterDrawer" class="filter-drawer">
+    <div class="drawer-head">
+        <h3>ค้นหา — Asset</h3>
+        <button class="drawer-close" type="button" onclick="togglePanelFilter('asset')" aria-label="ปิดค้นหา">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+    <div class="drawer-body">
+        <label class="drawer-label">Search</label>
+        <input type="text" id="assetFilterSearch" class="drawer-input" placeholder="ค้นหารายการ..." />
+        <label class="drawer-label">บัญชี</label>
+        <div id="assetFilterAccountGroup">
+            <label class="drawer-radio">
+                <input type="radio" name="assetFilterAccount" value="all" checked />
+                <span>ทั้งหมด</span>
+            </label>
+        </div>
+    </div>
+    <div class="drawer-footer">
+        <button class="btn-primary" type="button" style="justify-content:center" onclick="togglePanelFilter('asset')">Apply</button>
+        <button class="btn-bordered" type="button" onclick="resetAssetFilters()">Reset</button>
+    </div>
+</div>
+
+<!-- ══ BRAIN DETAIL OVERLAY ═══════════════════════════════════ -->
+<div class="brain-overlay" id="brainOverlay" onclick="closeBrainPanel()"></div>
+
+<div class="brain-panel" id="brainPanel" aria-hidden="true">
+    <!-- Header -->
+    <div class="brain-head">
+        <button class="btn-ghost" type="button" onclick="closeBrainPanel()">
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ย้อนกลับ
+        </button>
+
+        <div class="brain-title">
+            <i class="fa-solid fa-brain" aria-hidden="true"></i>
+            รายละเอียดสมองกล
+        </div>
+
+        <div class="brain-actions">
+            <button class="btn-primary" type="button" onclick="openBrainAddViaEdit()">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i> เพิ่มรายการ
+            </button>
+            <button class="btn-outline" type="button" onclick="togglePanelFilter('brain')">
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i> ค้นหา
+            </button>
+            <button class="btn-ghost" type="button" onclick="closeBrainPanel()" aria-label="ปิด">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Content -->
+    <div class="brain-body">
+        <div class="table-wrap">
+            <div class="table-scroll">
+                <table class="bt">
+                    @* 8-column layout mirrors the Asset table / main grid:
+                       1 sticky + 4 CURRENT (Budget/Actual/Forecast/Remaining)
+                       + 1 REQUESTED (focal indigo) + 2 PROJECTION. *@
+                    <colgroup>
+                        <col style="width:320px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th class="th-cat td-sticky" rowspan="2" scope="col">รายละเอียด</th>
+                            @* Brain table — year semantics match main grid:
+                               CURRENT = FY-1 (4 sub-cols), then FY (focal indigo), Y+1, Y+2. *@
+                            <th id="bhdr-cy" class="th-year-now" colspan="4" scope="colgroup">@(Model.CurrentFiscalYear - 1) (CURRENT)</th>
+                            <th id="bhdr-y1" class="th-year-requested" scope="col">@Model.CurrentFiscalYear</th>
+                            <th id="bhdr-y2" class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col">@(Model.CurrentFiscalYear + 1)</th>
+                            <th id="bhdr-y3" class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col">@(Model.CurrentFiscalYear + 2)</th>
+                        </tr>
+                        <tr>
+                            <th class="th-sub th-sub-now" scope="col">Budget</th>
+                            <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Actual</th>
+                            <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Forecast</th>
+                            <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Remaining</th>
+                            <th class="th-sub th-sub-requested" scope="col">Budget</th>
+                            <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                            <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                        </tr>
+                    </thead>
+                    <tbody id="brainTableBody"></tbody>
+                    <tfoot>
+                        <tr class="tfoot-row">
+                            <td class="td-sticky tfoot-row"
+                                style="letter-spacing:0.06em;text-transform:uppercase;font-family:var(--font);font-weight:800">
+                                Total Gross
+                            </td>
+                            <td class="cell-now"       id="bt-budget"></td>
+                            <td class="cell-now"       id="bt-actual"></td>
+                            <td class="cell-now"       id="bt-forecast"></td>
+                            <td class="cell-now"       id="bt-remain"></td>
+                            <td class="cell-requested" id="bt-Y1"></td>
+                            <td class="cell-next"      id="bt-Y2"></td>
+                            <td class="cell-next"      id="bt-Y3"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══ BRAIN EDIT MODAL ═══════════════════════════════════════ -->
+<div class="brain-modal-overlay" id="brainEditOverlay" onclick="closeBrainEditModal()"></div>
+
+<div class="brain-modal pre-budget-modal" id="brainEditModal" role="dialog" aria-modal="true" aria-labelledby="brainEditTitle" aria-hidden="true">
+    <div class="brain-modal-head">
+        <div class="brain-modal-title" id="brainEditTitle">แก้ไขรายการสมองกล</div>
+        <button class="btn-ghost" type="button" onclick="closeBrainEditModal()" aria-label="ปิด">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    <div class="brain-modal-body bt-subrow-modal-body">
+        @* Section 1 — Parent identity. หมวด disabled (changing CT moves between groups). *@
+        <div class="pb-section">
+            <div class="pb-grid-2col">
+                <div class="form-row">
+                    <label for="brainEditContractType">หมวด</label>
+                    <select id="brainEditContractType" class="form-select" disabled></select>
+                </div>
+                <div class="form-row">
+                    <label for="brainEditName">ชื่อสัญญา</label>
+                    <div class="bt-namebox">
+                        <input id="brainEditName" type="text" class="form-input" maxlength="200" placeholder="(ระบุ)" />
+                        <button type="button" class="bt-namebox-caret" tabindex="-1" aria-label="เลือกรายการเดิม">
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </button>
+                        <ul class="bt-namebox-list" id="brainEditNameList" role="listbox" hidden></ul>
+                    </div>
+                    <div class="pb-field-err" id="brainEditErrName"></div>
+                </div>
+            </div>
+        </div>
+
+        @* Forecast section — Y0 6-month amount grid (ก.ค.–ธ.ค.). *@
+        <div class="pb-section pb-subrow-section pb-forecast-section"
+             data-bt-modal="brainEdit" data-bt-kind="brain" data-bt-section="forecast"
+             id="brainEditForecastSection" style="display:none">
+            <div class="pb-subrow-head">
+                <span class="pb-section-title">Forecast</span>
+            </div>
+            <div id="brainEditForecastGrid"></div>
+        </div>
+
+        @* Budget sub-rows — same shape as Add modal. *@
+        <div class="pb-section pb-subrow-section" data-bt-modal="brainEdit" data-bt-kind="brain">
+            <div class="pb-subrow-head">
+                <span class="pb-section-title">Budget</span>
+                <button type="button" class="bt-btn-outline-navy pb-add-subrow"
+                        data-bt-target="brainEdit" data-bt-section="budget">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>&nbsp;เพิ่มรายการ
+                </button>
+            </div>
+            <div class="pb-subrow-table-wrap">
+                <table class="pb-subrow-table" id="brainEditSubRowTable">
+                    <thead>
+                        <tr>
+                            <th>วันเริ่มสัญญา</th>
+                            <th>วันสิ้นสุดสัญญา</th>
+                            <th>จำนวนเงิน (ต่อหน่วย)</th>
+                            <th>จำนวนรายการ</th>
+                            <th>ยอดรวม</th>
+                            <th aria-label="ลบ"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="brainEditSubRowBody"></tbody>
+                </table>
+            </div>
+            <div class="pb-subrow-pager" id="brainEditSubRowPager" style="display:none" aria-live="polite"></div>
+        </div>
+
+        <div id="brainEditErrGlobal" class="pb-global-err"></div>
+    </div>
+
+    <div class="brain-modal-foot">
+        <div style="flex:1"></div>
+        <button class="bt-btn-outline-navy" type="button" onclick="closeBrainEditModal()">ยกเลิก</button>
+        <button class="bt-btn-outline-navy" type="button" id="brainEditApplyBtn" onclick="saveBrainEditModal(true)">บันทึก &amp; ทำต่อ</button>
+        <button class="bt-btn-navy-deep" type="button" onclick="saveBrainEditModal()" id="brainEditSaveBtn">
+            <i class="fa-solid fa-check" aria-hidden="true"></i>&nbsp;บันทึก
+        </button>
+    </div>
+</div>
+
+<!-- ══ ASSET DETAIL OVERLAY + PANEL ══════════════════════════ -->
+<div class="brain-overlay" id="assetOverlay" onclick="closeAssetPanel()"></div>
+
+<div class="brain-panel" id="assetPanel" aria-hidden="true">
+    <div class="brain-head">
+        <button class="btn-ghost" type="button" onclick="closeAssetPanel()">
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ย้อนกลับ
+        </button>
+
+        <div class="brain-title">
+            <i class="fa-brands fa-buffer" aria-hidden="true"></i>
+            รายละเอียด Asset
+        </div>
+
+        <div class="brain-actions">
+            <button class="btn-primary" type="button" onclick="openAssetAddNew()">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>&nbsp;เพิ่มรายการ
+            </button>
+            <button class="btn-outline" type="button" onclick="togglePanelFilter('asset')">
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i> ค้นหา
+            </button>
+            <button class="btn-ghost" type="button" onclick="closeAssetPanel()" aria-label="ปิด">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+
+    <div class="brain-body">
+        <div class="panel-filter-bar" id="asset-filter-bar" style="display:none">
+            <div class="filter-row">
+                <div class="filter-group">
+                    <label class="filter-label" for="asset-filter-account">Account</label>
+                    <select class="form-select form-select-sm" id="asset-filter-account"
+                            data-filter-key="account" data-filter-panel="asset">
+                        <option value="">— All —</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label class="filter-label" for="asset-filter-subtype">Asset Sub Type</label>
+                    <select class="form-select form-select-sm" id="asset-filter-subtype"
+                            data-filter-key="subtype" data-filter-panel="asset">
+                        <option value="">— All —</option>
+                    </select>
+                </div>
+                <div class="filter-group filter-actions">
+                    <button type="button" class="btn btn-sm btn-outline-secondary filter-reset-btn"
+                            data-filter-panel="asset">
+                        <i class="bi bi-x-circle"></i> Clear
+                    </button>
+                    <span class="text-muted small ms-2" id="asset-filter-count" aria-live="polite"></span>
+                </div>
+            </div>
+        </div>
+
+        @* Asset banner (tabs + monthly Actual/Forecast summary) removed —
+           the per-account switcher tabs and the dual-row monthly summary
+           are gone. All asset categories now sit in the single table below
+           so the user reads the whole picture without switching tabs.
+           The wizard.js banner functions (initAssetBannerTabs,
+           updateAssetBannerForAccount, refreshAssetTabOverflowFlags)
+           all guard on `if (!container) return;` and become no-ops when
+           the banner DOM is missing — safe to leave them in place. *@
+
+        <div class="table-wrap">
+            <div class="table-scroll">
+                <table class="bt">
+                    @* 8-column layout mirrors the main grid: 1 sticky +
+                       4 CURRENT (Budget/Actual/Forecast/Remaining) +
+                       1 REQUESTED + 2 PROJECTION. *@
+                    <colgroup>
+                        <col style="width:320px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th class="th-cat td-sticky" rowspan="2" scope="col">รายละเอียด</th>
+                            @* Asset table — year semantics match main grid:
+                               CURRENT = FY-1 (4 sub-cols), then FY (the request,
+                               focal indigo), Y+1, Y+2 projections. *@
+                            <th id="ahdr-cy" class="th-year-now" colspan="4" scope="colgroup">@(Model.CurrentFiscalYear - 1) (CURRENT)</th>
+                            <th id="ahdr-y1" class="th-year-requested" scope="col">@Model.CurrentFiscalYear</th>
+                            <th id="ahdr-y2" class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col">@(Model.CurrentFiscalYear + 1)</th>
+                            <th id="ahdr-y3" class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col">@(Model.CurrentFiscalYear + 2)</th>
+                        </tr>
+                        <tr>
+                            <th class="th-sub th-sub-now" scope="col">Budget</th>
+                            <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Actual</th>
+                            <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Forecast</th>
+                            <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Remaining</th>
+                            <th class="th-sub th-sub-requested" scope="col">Budget</th>
+                            <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                            <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                        </tr>
+                    </thead>
+                    <tbody id="assetTableBody"></tbody>
+                    <tfoot>
+                        <tr class="tfoot-row">
+                            <td class="td-sticky tfoot-row"
+                                style="letter-spacing:0.06em;text-transform:uppercase;
+                                       font-family:var(--font);font-weight:800">Total</td>
+                            @* tfoot cells mirror the year-group palette (cell-now /
+                               cell-requested / cell-next) so the row reads as one
+                               navy band — see table.css .tfoot-row override. *@
+                            <td class="cell-now"       id="at-budget"></td>
+                            <td class="cell-now"       id="at-actual"></td>
+                            <td class="cell-now"       id="at-forecast"></td>
+                            <td class="cell-now"       id="at-remain"></td>
+                            <td class="cell-requested" id="at-Y1"></td>
+                            <td class="cell-next"      id="at-Y2"></td>
+                            <td class="cell-next"      id="at-Y3"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══ ASSET EDIT MODAL ═══════════════════════════════════════ -->
+<div class="brain-modal-overlay" id="assetEditOverlay" onclick="closeAssetEditModal()"></div>
+
+<div class="brain-modal" id="assetEditModal" role="dialog" aria-modal="true" aria-labelledby="assetEditTitle" aria-hidden="true">
+    <div class="brain-modal-head">
+        <div class="brain-modal-title" id="assetEditTitle">แก้ไขรายการ Asset</div>
+        <button class="btn-ghost" type="button" onclick="closeAssetEditModal()" aria-label="ปิด">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    @* Mirrors preBudgetModal sub-row layout — see preBudgetModal above for
+       the canonical structure. Edit modal opens with one row per
+       sub-item under the chosen parent (asset accountCode + name). User
+       may add/delete sub-rows. Forecast section appears if Y0 Jul-Dec
+       rows exist for this parent. *@
+    <div class="brain-modal-body bt-subrow-modal-body">
+        <div class="pb-section">
+            <div class="pb-grid-2col">
+                <div class="form-row">
+                    <label for="assetEditCategory">หมวด <span class="req">*</span></label>
+                    <select id="assetEditCategory" class="form-select" disabled>
+                        <option value="">— เลือกหมวด —</option>
+                        @foreach (var (code, name) in Budget.Tips.Domain.ValueObjects.Budget.AssetCategory.All)
+                        {
+                            <option value="@code">@code — @name</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-row">
+                    <label for="assetEditName">ชื่อทรัพย์สินทั่วไป</label>
+                    <div class="bt-namebox">
+                        <input id="assetEditName" type="text" class="form-input" maxlength="200"
+                               placeholder="(ระบุ)" />
+                        <button type="button" class="bt-namebox-caret" tabindex="-1" aria-label="เลือกรายการเดิม">
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </button>
+                        <ul class="bt-namebox-list" id="assetEditNameList" role="listbox" hidden></ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* Forecast section — Y0 6-month amount grid (ก.ค.–ธ.ค.). *@
+        <div class="pb-section pb-subrow-section pb-forecast-section"
+             data-bt-modal="assetEdit" data-bt-kind="asset" data-bt-section="forecast"
+             id="assetEditForecastSection" style="display:none">
+            <div class="pb-subrow-head">
+                <span class="pb-section-title">Forecast</span>
+            </div>
+            <div id="assetEditForecastGrid"></div>
+        </div>
+
+        @* Budget — 12-month x 3-year (Y1/Y2/Y3) direct-entry matrix. See btRenderAssetBudgetMatrix. *@
+        <div class="pb-section pb-subrow-section pb-asset-budget-card" data-bt-modal="assetEdit" data-bt-kind="asset">
+            <div class="pb-subrow-head">
+                <span class="pb-section-title">Budget</span>
+            </div>
+            <div id="assetEditBudgetMatrix"></div>
+        </div>
+
+        <div id="assetEditErrGlobal" class="pb-global-err"></div>
+    </div>
+
+    <div class="brain-modal-foot">
+        <button class="bt-btn-outline-navy" type="button" onclick="closeAssetEditModal()">ยกเลิก</button>
+        <button class="bt-btn-outline-navy" type="button" id="assetEditApplyBtn" onclick="saveAssetEditModal(true)">บันทึก &amp; ทำต่อ</button>
+        <button class="bt-btn-navy-deep" type="button" onclick="saveAssetEditModal()" id="assetEditSaveBtn">
+            <i class="fa-solid fa-check" aria-hidden="true"></i>&nbsp;บันทึก
+        </button>
+    </div>
+</div>
+@* {{!-- ══ SUCCESS OVERLAY ════════════════════════════════════════ --}} *@
+<div class="success-overlay" id="successOverlay" role="dialog" aria-modal="true" aria-labelledby="successTitle">
+    <div class="success-box">
+        <div class="success-icon" aria-hidden="true"><i class="fa-solid fa-check"></i></div>
+        <div class="success-title" id="successTitle">Budget Posted Successfully!</div>
+        <div class="success-sub">
+            งบประมาณ FY 2569 ถูกส่งเรียบร้อยแล้ว<br />
+            อยู่ระหว่างรอการอนุมัติจาก Finance Controller
+        </div>
+        <button class="btn-primary"
+                type="button"
+                style="margin:0 auto;justify-content:center"
+                onclick="document.getElementById('successOverlay').classList.remove('show')">
+            Back to Dashboard
+        </button>
+    </div>
+</div>
+
+@* {{!-- ══ STEP 1: BUDGET SETUP ══════════════════════════════════ --}} *@
+<div class="step-page active" id="page1">
+    <div style="max-width:900px;margin:0 auto">
+
+        @* ── Duplicate-request banner ────────────────────────────────────────── *@
+        <div id="existsBanner"
+             style="display:none;margin:0 0 20px;padding:16px 20px;
+                    border-radius:var(--radius-xl,10px);
+                    border-left:4px solid var(--warning,#f59e0b);
+                    background:#fffbeb;color:#92400e;font-size:13px;line-height:1.5;">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:6px;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span id="existsBannerTitle"></span>
+            </div>
+            <div id="existsBannerMsg" style="margin-bottom:14px;"></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <a id="existsBannerEditBtn" href="#"
+                   style="display:none;padding:8px 18px;border-radius:var(--radius,6px);
+                          background:var(--primary,#001866);color:#fff;
+                          font-size:12px;font-weight:700;text-decoration:none;">
+                    <i class="fa-solid fa-pen"></i> <span id="existsBannerEditLabel">แก้ไขรายการเดิม</span>
+                </a>
+            </div>
+        </div>
+
+        @* {{!-- Stepper --}} *@
+        <div class="stepper">
+            <div class="step-item">
+                <div class="step-circle active" id="sc1">1</div>
+                <div class="step-label">
+                    <span class="step-title active" id="st1">Setup</span>
+                    <span class="step-sub">Budget Details</span>
+                </div>
+            </div>
+            <div class="step-line"><div class="step-line-fill" id="sl1" style="width:0%"></div></div>
+            <div class="step-item">
+                <div class="step-circle inactive" id="sc2">2</div>
+                <div class="step-label">
+                    <span class="step-title inactive" id="st2">Budget Input</span>
+                    <span class="step-sub">Data Entry</span>
+                </div>
+            </div>
+            <div class="step-line"><div class="step-line-fill" id="sl2" style="width:0%"></div></div>
+            <div class="step-item">
+                <div class="step-circle inactive" id="sc3">3</div>
+                <div class="step-label">
+                    <span class="step-title inactive" id="st3">Summary</span>
+                    <span class="step-sub">Review &amp; Post</span>
+                </div>
+            </div>
+        </div>
+
+        @* {{!-- Form Card --}} *@
+        <div class="form-card">
+            <div class="form-card-header">
+                <h2>Step 1: Budget Setup</h2>
+                <p>กำหนดรายละเอียดพื้นฐานสำหรับการจัดสรรงบประมาณใหม่</p>
+            </div>
+            <div class="form-body">
+
+                @* {{!-- Fiscal Year --}} *@
+                <div class="form-group">
+                    <label class="form-label" for="f-fy">Fiscal Year</label>
+                    <div class="form-control-wrap">
+                        <select class="form-control" id="f-fy" style="appearance:none">
+                            @foreach (var fy in Model.Metadata.FiscalYears)
+                            {
+                                <option value="@fy" selected="@(fy == Model.CurrentFiscalYear)">@fy</option>
+                            }
+                        </select>
+                        <span class="form-control-icon material-symbols-outlined" style="font-size:18px">expand_more</span>
+                    </div>
+                </div>
+
+                @* {{!-- Department --}} *@
+                <div class="form-group">
+                    <label class="form-label" for="f-dept">Department</label>
+                    <div class="form-control-wrap">
+                        <select class="form-control" id="f-dept" style="appearance:none">
+                            <option value="">— เลือกแผนก —</option>
+                            @foreach (var dept in Model.Metadata.Departments)
+                            {
+                                <option value="@dept.MapId">@dept.DepartmentName</option>
+                            }
+                        </select>
+                        <span class="form-control-icon material-symbols-outlined" style="font-size:18px">business</span>
+                    </div>
+                </div>
+
+                @* {{!-- Budget Type --}} *@
+                <div class="form-group">
+                    <label class="form-label">Budget Type</label>
+                    <div class="seg-ctrl" role="group" aria-label="Budget Type">
+                        <button class="seg-btn active" type="button" onclick="setType(this,'BAU')">BAU</button>
+                        <button class="seg-btn" type="button" onclick="setType(this,'Project')">Project</button>
+                    </div>
+                </div>
+
+                @* {{!-- Project (disabled for BAU) --}} *@
+                <div class="form-group">
+                    <label class="form-label disabled" for="f-proj">Project</label>
+                    <div class="form-control-wrap">
+                        <select class="form-control" disabled id="f-proj" style="appearance:none">
+                            <option>Search for existing project...</option>
+                        </select>
+                        <span class="form-control-icon material-symbols-outlined" style="font-size:18px">search</span>
+                    </div>
+                    <span class="form-hint">Enabled only for 'Project' budget type.</span>
+                </div>
+
+                @* Hidden mirror — carries ProjectCode for future POST submission *@
+                <input type="hidden" id="f-project-code" value="" />
+
+                @* {{!-- Notes --}} *@
+                <div class="form-group col2">
+                    <label class="form-label" for="f-notes">Notes / Purpose</label>
+                    <textarea class="form-control" id="f-notes" rows="3"
+                              placeholder="Provide additional context for this budget..."
+                              style="resize:none"></textarea>
+                </div>
+
+            </div>
+        </div>
+
+    </div>
+
+    @* {{!-- Footer --}} *@
+    <div class="wizard-footer">
+        <div class="footer-info">
+            <span class="material-symbols-outlined" style="font-size:14px" aria-hidden="true">info</span>
+            กรอกข้อมูลพื้นฐานก่อนดำเนินการต่อ
+        </div>
+        <div class="footer-actions">
+            @* Smart back: prefers history.back() over a hardcoded /Budget
+               redirect so a user who reached Create from /Dashboard returns
+               there, not to /Budget. btSmartBack() is defined in wizard.js
+               and falls back to /Budget if the history stack is empty
+               (e.g. the user pasted /Budget/Create directly). *@
+            <button class="btn-ghost" type="button" onclick="btSmartBack()">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ย้อนกลับ
+            </button>
+            <button class="btn-primary" id="btnNextStep2" type="button" onclick="goStep(2)"
+                    disabled style="opacity:0.4;cursor:not-allowed">
+                Next: Budget Input
+                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+@* {{!-- ══ STEP 2: BUDGET INPUT ═══════════════════════════════════ --}} *@
+<div class="step-page" id="page2">
+
+    @* {{!-- Stepper (Step 2 active) --}} *@
+    <div style="max-width:900px;margin:0 auto 24px">
+        <div class="stepper">
+            <div class="step-item">
+                <div class="step-circle done"><i class="fa-solid fa-check"></i></div>
+                <div class="step-label">
+                    <span class="step-title done">Setup</span>
+                    <span class="step-sub">Budget Detail</span>
+                </div>
+            </div>
+            <div class="step-line"><div class="step-line-fill" style="width:100%"></div></div>
+            <div class="step-item">
+                <div class="step-circle active">2</div>
+                <div class="step-label">
+                    <span class="step-title active">Budget Input</span>
+                    <span class="step-sub">Data Entry</span>
+                </div>
+            </div>
+            <div class="step-line"><div class="step-line-fill" id="sl2b" style="width:0%"></div></div>
+            <div class="step-item">
+                <div class="step-circle inactive">3</div>
+                <div class="step-label">
+                    <span class="step-title inactive">Summary</span>
+                    <span class="step-sub">Review &amp; Post</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* {{!-- Step 2 Header Banner — hidden until showStep2Header(vm) fires after AJAX resolves.
+       Dept/project header + Step 2 action buttons merged into one row (reclaims vertical
+       space). Buttons keep their ids/classes/onclick from the old standalone .wizard-actions
+       row; left → right reads as navy-intensity ramp: Asset (medium #1e40af) · Brain (deep
+       #001866) · Filters (outline). Brain sits centre because it's the most-used detail panel;
+       Filters is quiet on the right because it's a passive toggle. --}} *@
+    <div class="step2-header-banner" id="step2HeaderBanner" style="display:none">
+        <div class="step2-header-main">
+            <div class="step2-header-top">
+                <span class="step2-dept-name" id="hdr-dept-name"></span>
+                <span class="badge badge-bau"     id="hdr-badge-bau"     style="display:none">BAU</span>
+                <span class="badge badge-project" id="hdr-badge-project" style="display:none">Project</span>
+            </div>
+            <div class="step2-header-details">
+                <div class="step2-detail-item" id="hdr-project-section" style="display:none">
+                    <span class="step2-detail-label">Project</span>
+                    <code class="step2-project-code" id="hdr-project-code"></code>
+                    <span class="step2-detail-value" id="hdr-project-name" style="margin-left:6px"></span>
+                </div>
+            </div>
+        </div>
+        <div class="step2-header-actions">
+            <button class="bt-btn-navy-medium" type="button" id="btnAssetDetail" onclick="openAssetPanel()">
+                <i class="fa-brands fa-buffer" aria-hidden="true"></i>&nbsp;รายละเอียด Asset
+            </button>
+
+            <button class="bt-btn-navy-deep" type="button" id="btnBrainDetail" onclick="openBrainPanel()">
+                <i class="fa-solid fa-brain" aria-hidden="true"></i>&nbsp;รายละเอียดสมองกล
+            </button>
+
+            <button class="bt-btn-outline-navy" type="button" id="btnFilters" onclick="openDrawer()">
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i>&nbsp;ค้นหา
+            </button>
+        </div>
+    </div>
+
+    @* {{!-- Budget Table --}} *@
+    <div class="table-wrap">
+        <div class="table-scroll">
+            <table class="bt" id="budgetTable">
+                <colgroup>
+                    <col style="width:280px" />
+                    <col style="width:140px" /><col style="width:140px" />
+                    <col style="width:140px" /><col style="width:140px" />
+                    <col style="width:140px" /><col style="width:140px" />
+                    <col style="width:140px" />
+                </colgroup>
+                @* ── Year semantics (locked in 2026-06) ──────────────────────
+                   FY = year being budgeted (e.g. 2027). The wizard is creating
+                   that budget. "CURRENT" = FY-1 (e.g. 2026) — the year the
+                   user is sitting in while filing. "REQUESTED" = FY itself,
+                   highlighted green as the focal column. Y+1 / Y+2 are
+                   forward projections. *@
+                <thead>
+                    <tr>
+                        <th class="th-cat td-sticky" rowspan="2" scope="col">รายละเอียด</th>
+                        <th class="th-year-now" colspan="4" scope="colgroup" id="hdr-cy">@(Model.CurrentFiscalYear - 1) (CURRENT)</th>
+                        @* No "(REQUESTED)" label — indigo tint already marks
+                           this as the focal budget year. *@
+                        <th class="th-year-requested" scope="col" id="hdr-y1">@Model.CurrentFiscalYear</th>
+                        <th class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col" id="hdr-y2">@(Model.CurrentFiscalYear + 1)</th>
+                        <th class="th-year-next" style="border-left:1px solid var(--primary-12)" scope="col" id="hdr-y3">@(Model.CurrentFiscalYear + 2)</th>
+                    </tr>
+                    <tr>
+                        <th class="th-sub th-sub-now" scope="col">Budget</th>
+                        <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Actual</th>
+                        <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Forecast</th>
+                        <th class="th-sub th-sub-now" style="border-left:1px solid var(--primary-08)" scope="col">Remaining</th>
+                        <th class="th-sub th-sub-requested" scope="col">Budget</th>
+                        <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                        <th class="th-sub th-sub-next" style="border-left:1px solid var(--primary-08)" scope="col">Budget</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+                <tfoot>
+                    <tr class="tfoot-row">
+                        <td class="td-sticky tfoot-row"
+                            style="letter-spacing:0.06em;text-transform:uppercase;font-family:var(--font);font-weight:800">
+                            Total Gross
+                        </td>
+                        @* tfoot cell classes mirror the year-group palette so
+                           the Total Gross row aligns with the column tints
+                           above (CURRENT blue · REQUESTED indigo · PROJECTION grey). *@
+                        <td class="cell-now"       id="t-budget"></td>
+                        <td class="cell-now"       id="t-actual"></td>
+                        <td class="cell-now"       id="t-forecast"></td>
+                        <td class="cell-now"       id="t-remain"></td>
+                        <td class="cell-requested" id="t-Y1"></td>
+                        <td class="cell-next"      id="t-Y2"></td>
+                        <td class="cell-next"      id="t-Y3"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    @* {{!-- Footer --}} *@
+    <div class="wizard-footer">
+        <div class="footer-info">
+            <span class="material-symbols-outlined" style="font-size:14px" aria-hidden="true">info</span>
+            Remaining = Budget − Forecast. Actuals and Forecasts are editable.
+        </div>
+        <div class="footer-actions">
+            <div class="unsaved" id="unsavedInd" role="alert" aria-live="polite">
+                <span class="unsaved-dot"></span>
+                Unsaved Changes Detected
+            </div>
+            <button class="btn-ghost" type="button" id="btnBackStep1" onclick="goStep(1)">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back
+            </button>
+            @* Secondary Save-as-Draft right next to Next: Summary so the
+               user can checkpoint mid-edit without traversing the wizard
+               to Step 3. Dispatches saveBudget('Draft') — same handler
+               as the primary #btnSaveDraft on Step 3. Stays on Step 2. *@
+            <button class="btn-success" type="button" id="btnSaveDraftStep2">
+                <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save as Draft
+            </button>
+            <button class="btn-primary" type="button" onclick="goStep(3)">
+                Next: Summary
+                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+@* {{!-- ══ STEP 3: SUMMARY ════════════════════════════════════════ --}} *@
+<div class="step-page" id="page3">
+
+    @* ── Draft / Post Success Modal ────────────────────────────── *@
+    <div id="saveSuccessModal"
+         style="display:none;position:fixed;inset:0;z-index:2000;
+                background:rgba(0,0,0,0.45);align-items:center;justify-content:center;">
+        <div style="background:var(--surface);border-radius:var(--radius-xl,12px);
+                    padding:40px 36px;max-width:420px;width:90%;text-align:center;
+                    box-shadow:0 8px 40px rgba(0,24,102,0.18);">
+            <div id="saveSuccessIcon" style="font-size:52px;margin-bottom:12px;">✅</div>
+            <h3 id="saveSuccessTitle"
+                style="margin:0 0 8px;font-size:18px;color:var(--primary,#001866)"></h3>
+            <p id="saveSuccessMsg"
+               style="color:var(--text-secondary,#555);font-size:13px;
+                      margin:0 0 28px;line-height:1.6"></p>
+            <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+                <button id="saveSuccessBtnHome" type="button"
+                        onclick="window.location.href='@Url.Action("Index", "Budget")'"
+                        style="padding:10px 24px;border-radius:var(--radius,6px);
+                               border:1px solid var(--border);background:var(--surface);
+                               color:var(--text-primary);font-size:13px;
+                               font-weight:600;cursor:pointer;">
+                    <i class="fa-solid fa-list" aria-hidden="true"></i> กลับหน้าหลัก
+                </button>
+                <button id="saveSuccessBtnEdit" type="button"
+                        onclick="document.getElementById('saveSuccessModal').style.display='none'"
+                        style="padding:10px 24px;border-radius:var(--radius,6px);
+                               border:none;background:var(--primary,#001866);
+                               color:#fff;font-size:13px;font-weight:600;cursor:pointer;">
+                    <i class="fa-solid fa-pen" aria-hidden="true"></i> แก้ไขต่อ
+                </button>
+            </div>
+        </div>
+    </div>
+
+        @* {{!-- Stepper (Step 2 active) --}} *@
+    <div style="max-width:900px;margin:0 auto 24px">
+        <div class="stepper">
+            <div class="step-item">
+                <div class="step-circle done"><i class="fa-solid fa-check"></i></div>
+                <div class="step-label">
+                    <span class="step-title done">Setup</span>
+                    <span class="step-sub">Budget Details</span>
+                </div>
+            </div>
+            <div class="step-line"><div class="step-line-fill" style="width:100%"></div></div>
+            <div class="step-item">
+                <div class="step-circle done">2</div>
+                <div class="step-label">
+                    <span class="step-title done">Budget Input</span>
+                    <span class="step-sub">Data Entry</span>
+                </div>
+            </div>
+            <div class="step-line"><div class="step-line-fill" id="sl2b" style="width:0%"></div></div>
+            <div class="step-item">
+                <div class="step-circle active">3</div>
+                <div class="step-label">
+                    <span class="step-title active">Summary</span>
+                    <span class="step-sub">Review &amp; Post</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div style="max-width:960px;margin:0 auto">
+
+        @* {{!-- Hero Banner --}} *@
+        <div class="summary-hero">
+            <div class="summary-hero-label">Budget Request</div>
+            <div class="summary-hero-stats">
+                <div class="hero-stat hs-fy">
+                    <div class="hero-stat-label">Fiscal Year</div>
+                    <div class="hero-stat-value" id="dFY">—</div>
+                </div>
+                <div class="hero-stat hs-type">
+                    <div class="hero-stat-label">Budget Type</div>
+                    <div class="hero-stat-value" id="dType">—</div>
+                </div>
+                <div class="hero-stat hs-project" id="dProjectRow">
+                    <div class="hero-stat-label">Project</div>
+                    <div class="hero-stat-value" id="dProject">—</div>
+                </div>
+                <div class="hero-stat hs-dept">
+                    <div class="hero-stat-label">Department</div>
+                    <div class="hero-stat-value" id="dDept">—</div>
+                </div>
+                <div class="hero-stat hs-status">
+                    <div class="hero-stat-label">Status</div>
+                    @* "Waiting" = nothing saved yet. The Create flow shows the
+                       summary screen BEFORE the user clicks "Save as Draft" or
+                       "Post Budget" — so the request doesn't exist in the DB
+                       yet. Calling it "Draft" was misleading (in this app
+                       "Draft" means an already-saved record). id="dStatus"
+                       lets a future Save-Draft handler flip the label / colour
+                       once persistence happens. *@
+                    <div class="hero-stat-value" id="dStatus" style="color:var(--warning)">Waiting</div>
+                </div>
+            </div>
+            <div class="summary-hero-note">
+                <span class="summary-hero-note-label">Notes</span>
+                <span id="dNotes">—</span>
+            </div>
+        </div>
+
+
+        @* {{!-- Category Breakdown — full width --}} *@
+        <div class="sum-card" style="margin-bottom:24px">
+            <div class="sum-card-head">
+                <div class="sum-card-head-icon"><i class="fa-solid fa-table" aria-hidden="true"></i></div>
+                <h3>Category Breakdown</h3>
+            </div>
+            <div class="sum-card-body" style="overflow-x:auto;padding:0">
+                <table class="sum-table" style="min-width:720px">
+                    <thead>
+                        <tr>
+                            <th rowspan="2" style="padding-left:24px;text-align:left">Category</th>
+                            <th colspan="4" id="sumHdrCy" style="text-align:center">—</th>
+                            <th id="sumHdrY1" class="sum-focal" style="text-align:center">—</th>
+                            <th id="sumHdrY2" style="text-align:center">—</th>
+                            <th id="sumHdrY3" style="text-align:center;padding-right:24px">—</th>
+                        </tr>
+                        <tr>
+                            <th style="text-align:right">Budget</th>
+                            <th>Actual</th>
+                            <th>Forecast</th>
+                            <th>Remaining</th>
+                            <th class="sum-focal">Budget</th>
+                            <th>Budget</th>
+                            <th style="padding-right:24px">Budget</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sumTableBody"></tbody>
+                    <tfoot>
+                        <tr class="total-row">
+                            <td class="td-total" style="font-family:var(--font);padding-left:24px">Total ค่าใช้จ่าย</td>
+                            <td class="td-total" id="sumFootBudget"></td>
+                            <td class="td-total" id="sumFootActual"></td>
+                            <td class="td-total" id="sumFootForecast"></td>
+                            <td class="td-total" id="sumFootRemain"></td>
+                            <td class="td-total sum-focal" id="sumFootY1"></td>
+                            <td class="td-total" id="sumFootY2"></td>
+                            <td class="td-total" id="sumFootY3" style="padding-right:24px"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+
+        @* {{!-- Multi-Year Projection --}} *@
+        <div class="sum-card" style="margin-bottom:24px">
+            <div class="sum-card-head">
+                <div class="sum-card-head-icon"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></div>
+                <h3>Multi-Year Budget Projection</h3>
+            </div>
+            <div class="sum-card-body">
+                <div class="year-cards">
+                    <div class="year-card">
+                        <div class="year-card-label">Next Year</div>
+                        <div class="year-card-year" id="sumY1Year">—</div>
+                        <div class="year-card-value" id="sumY1">—</div>
+                        <div class="year-card-growth" id="sumY1Growth">—</div>
+                    </div>
+                    <div class="year-card">
+                        <div class="year-card-label">Year +2</div>
+                        <div class="year-card-year" id="sumY2Year">—</div>
+                        <div class="year-card-value" id="sumY2">—</div>
+                        <div class="year-card-growth" id="sumY2Growth">—</div>
+                    </div>
+                    <div class="year-card">
+                        <div class="year-card-label">Year +3</div>
+                        <div class="year-card-year" id="sumY3Year">—</div>
+                        <div class="year-card-value" id="sumY3">—</div>
+                        <div class="year-card-growth" id="sumY3Growth">—</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+    </div>
+
+@*     {{!-- Footer --}} *@
+    <div class="wizard-footer">
+        <div class="footer-info" id="sumValidation">
+            <span class="material-symbols-outlined" style="font-size:14px" aria-hidden="true">info</span>
+            ตรวจสอบข้อมูลก่อนบันทึก
+        </div>
+        <div class="footer-actions">
+            <button class="btn-ghost" type="button" onclick="goStep(2)">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back
+            </button>
+            @* Post Budget removed — submission is centralised in the bulk "Send to Account"
+               flow on Budget Overview. Create only saves a Draft. *@
+            <button class="btn-success" type="button" id="btnSaveDraft">
+                <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save as Draft
+            </button>
+        </div>
+    </div>
+</div>
+
+@section Styles {
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" />
+    <link href="~/css/pages/budget/create.css" rel="stylesheet" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
+    <script src="~/js/pages/budget/wizard.js" asp-append-version="true"></script>
+
+}

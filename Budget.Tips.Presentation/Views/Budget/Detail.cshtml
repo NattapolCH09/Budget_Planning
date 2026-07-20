@@ -1,0 +1,919 @@
+@using Budget.Tips.Application.Models.Budget
+@model BudgetDetailVm
+@{
+    ViewData["Title"] = "รายละเอียดงบประมาณ";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+@section Styles {
+    <link href="~/css/pages/budget/detail.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/quill@2/dist/quill.snow.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet" />
+}
+
+@* ══ BACK NAV ════════════════════════════════════════════════ *@
+<div class="bd-header-bar">
+    <a href="@Url.Action("Index", "Budget")" class="bd-back-link">
+        <i class="fa-solid fa-arrow-left"></i> คำของบประมาณ
+    </a>
+    <span class="bd-header-crumb">/ @Model.RequestNumber</span>
+</div>
+
+@* ══ PAGE HEADER (above tabs) ════════════════════════════════ *@
+<div class="bd-header">
+    <div class="bd-header-main">
+        <div class="bd-req-number">@Model.RequestNumber</div>
+        <div class="bd-req-subtitle">
+            @Model.DepartmentName &nbsp;|&nbsp; @Model.RequestTypeName &nbsp;|&nbsp; ปีงบประมาณ @Model.FiscalYear
+        </div>
+    </div>
+    <div class="bd-header-right">
+        <div class="bd-header-actions-row">
+            <span class="bd-badge" id="bd-status-badge"></span>
+            <a href="@Url.Action("RequestExport", "Report", new { id = Model.Id })"
+               class="btn-outline" id="bd-export-btn">
+                <i class="fa-solid fa-file-excel"></i> ดาวน์โหลดรายงาน
+            </a>
+            <a href="@Url.Action("Edit", "Budget", new { id = Model.Id })"
+               class="btn-outline bd-edit-btn" id="bd-edit-btn" style="display:none">
+                แก้ไขงบประมาณ
+            </a>
+            <div id="bd-sidebar-actions">
+                <!-- rendered by JS -->
+            </div>
+        </div>
+        <div class="bd-data-hint" id="bd-data-hint" style="display:none"></div>
+    </div>
+</div>
+
+@* ── Page data for JS ─────────────────────────────────────── *@
+<script>
+    window.__bdPage = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(new
+    {
+        id        = Model.Id,
+        status    = Model.StatusKey,
+        role      = Model.UserRole,
+        // Phase 2A: server-computed action flags driven by ITestModeService persona.
+        // detail.js uses these for future fine-grained control; currently the role
+        // string above already drives the actionsMap lookup correctly.
+        canReview = Model.CanReview,
+        canEdit   = Model.CanEdit,
+        user      = new { name = Model.CreatedByName, dept = Model.CreatedByDept },
+        dataHints = Model.DataHints.ToDictionary(
+            kv => kv.Key,
+            kv => new { icon = kv.Value.Icon, text = kv.Value.Text })
+    }));
+</script>
+
+@* ══ TAB BAR ═════════════════════════════════════════════════ *@
+<div class="bd-tabs">
+    <button class="bd-tab active" data-tab="activity">การสนทนา</button>
+    <button class="bd-tab" data-tab="history">บันทึกกิจกรรม</button>
+    <button class="bd-tab" data-tab="budget">สรุปงบประมาณ</button>
+    <button class="bd-tab" data-tab="asset">รายละเอียด Asset</button>
+    <button class="bd-tab" data-tab="brain">รายละเอียดสมองกล</button>
+</div>
+
+@* ══ TAB 1: ACTIVITY ═════════════════════════════════════════ *@
+<div class="bd-tab-content active" id="tab-activity">
+    <div class="bd-layout">
+
+        @* ── LEFT COLUMN ─────────────────────────────────────── *@
+        <div class="bd-left">
+
+            @* ── COMMENT THREAD ── *@
+            <div class="bd-card" id="comments">
+                <div class="bd-card-head">
+                    <span class="bd-card-title">ความคิดเห็น</span>
+                </div>
+                <div class="bd-comments" id="bd-comment-thread">
+
+                    @foreach (var c in Model.Comments)
+                    {
+                        if (c.Type == BudgetCommentType.System)
+                        {
+                            <div class="bd-comment-system">@c.SystemText</div>
+                        }
+                        else
+                        {
+                            <div class="cmt-card">
+                                <div class="cmt-header">
+                                    <div class="cmt-author-block">
+                                        <span class="cmt-author-name">@c.AuthorName</span>
+                                        @if (!string.IsNullOrWhiteSpace(c.Department))
+                                        {
+                                            <span class="cmt-author-dept">@c.Department</span>
+                                        }
+                                    </div>
+                                    <div class="cmt-meta-block">
+                                        <span class="cmt-type-label">Comment</span>
+                                        <span class="cmt-datetime">@c.TimeDisplay</span>
+                                    </div>
+                                </div>
+                                <div class="cmt-divider"></div>
+                                <div class="cmt-body bd-rich-text">@Html.Raw(c.Text)</div>
+                                @if (c.Attachment is not null)
+                                {
+                                    <div class="cmt-attach-wrap">
+                                        <a href="@c.Attachment.Url" download="@c.Attachment.FileName" class="cmt-attach-chip">
+                                            <i class="fa-solid @c.Attachment.Icon cmt-attach-icon"></i>
+                                            <span class="cmt-attach-name">@c.Attachment.FileName</span>
+                                            <i class="fa-solid fa-download cmt-attach-dl"></i>
+                                        </a>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+
+                </div>
+
+                @* Reply box *@
+                <div class="bd-reply-box">
+                    <div class="bd-editor-wrap">
+                        <div id="bd-quill-editor"></div>
+                        <span class="bd-char-counter" id="bd-char-counter" aria-live="polite">0 / 1800</span>
+                    </div>
+
+                    @* Hidden file input *@
+                    <input type="file" id="bd-file-input" style="display:none"
+                           accept=".xlsx,.xls,.pdf,.docx,.doc,.png,.jpg,.jpeg,.txt" />
+
+                    @* File preview chip (hidden until file selected) *@
+                    <div class="bd-file-preview" id="bd-file-preview" style="display:none">
+                        <i class="fa-solid fa-paperclip" style="font-size:12px;color:#6b7280"></i>
+                        <span id="bd-file-preview-name" class="bd-file-preview-name"></span>
+                        <button type="button" id="bd-file-remove"
+                                class="bd-file-remove-btn" title="ลบไฟล์แนบ">✕</button>
+                    </div>
+
+                    <div class="bd-reply-footer">
+                        <div class="bd-reply-actions">
+                            <button type="button" class="btn-primary bd-send-btn" id="bd-send-btn">
+                                <i class="fa-solid fa-paper-plane"></i> ส่ง
+                            </button>
+                            <button type="button" class="bd-attach-btn" id="bd-attach-btn" title="แนบไฟล์">
+                                <i class="fa-solid fa-paperclip"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>@* end .bd-left *@
+
+        @* ── RIGHT COLUMN (sidebar) ───────────────────────────── *@
+        <div class="bd-right">
+
+            @* Section: Metadata *@
+            <div class="bd-card">
+                <div class="bd-card-head">
+                    <span class="bd-card-title">ข้อมูลคำขอ</span>
+                </div>
+                <div class="bd-meta-list">
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">ผู้สร้าง</span>
+                        <span class="bd-meta-value">@Model.CreatedByName</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">วันที่สร้าง</span>
+                        <span class="bd-meta-value">@Model.CreatedAtDisplay</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">แก้ไขล่าสุด</span>
+                        <span class="bd-meta-value">@Model.LastModifiedDisplay</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">จำนวนครั้งที่แก้ไข</span>
+                        <span class="bd-meta-value">@Model.RevisionCount ครั้ง</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">ประเภท</span>
+                        <span class="bd-meta-value">@Model.RequestTypeName</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>@* end .bd-right *@
+
+    </div>@* end .bd-layout *@
+</div>@* end #tab-activity *@
+
+@* ══ TAB 2: HISTORY ══════════════════════════════════════════ *@
+<div class="bd-tab-content" id="tab-history">
+    <div class="bd-layout">
+
+        @* ── LEFT COLUMN ─────────────────────────────────────── *@
+        <div class="bd-left">
+
+            <div class="bd-card">
+                <div class="bd-card-head">
+                    <h3 class="bd-card-title">บันทึกกิจกรรม</h3>
+                </div>
+                <div class="bd-timeline" id="bd-activity-log">
+                    @foreach (var a in Model.Activities)
+                    {
+                        <div class="bd-timeline-entry">
+                            <div class="bd-timeline-rail">
+                                <div class="bd-timeline-dot @a.DotClass"></div>
+                            </div>
+                            <div class="bd-tl-event">
+                                <div class="bd-tl-event-header">
+                                    <div class="bd-tl-event-left">
+                                        <span class="bd-tl-event-title">@a.Title</span>
+                                        @if (!string.IsNullOrWhiteSpace(a.Meta))
+                                        {
+                                            <span class="bd-tl-event-meta">@a.Meta</span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(a.ActionAtDisplay))
+                                    {
+                                        <span class="bd-tl-event-time">@a.ActionAtDisplay</span>
+                                    }
+                                </div>
+                                @if (a.Changes is { Count: > 0 })
+                                {
+                                    <div class="bd-tl-changes">
+                                        <table class="bd-change-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>บัญชี</th>
+                                                    <th>เดือน / งบประมาณปี</th>
+                                                    <th>การเปลี่ยนแปลง</th>
+                                                    <th class="num">ค่าเดิม</th>
+                                                    <th class="num">ค่าใหม่</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var ch in a.Changes)
+                                                {
+                                                    var _badgeCls = ch.ChangeType switch
+                                                    {
+                                                        "เพิ่ม" => "bd-chg-add",
+                                                        "ลบ"    => "bd-chg-remove",
+                                                        _       => "bd-chg-edit",
+                                                    };
+                                                    var _yearDisplay = ch.ForecastType == 0
+                                                        ? $"ปีปัจจุบัน ({Model.FiscalYear})"
+                                                        : $"ปี+{ch.ForecastType} ({Model.FiscalYear + ch.ForecastType})";
+                                                    <tr>
+                                                        <td>
+                                                            <span class="mono">@ch.AccountCode</span>
+                                                            @if (!string.IsNullOrEmpty(ch.AccountName))
+                                                            {
+                                                                <br /><span class="acc-name-sub">@ch.AccountName</span>
+                                                            }
+                                                            @if (!string.IsNullOrEmpty(ch.ItemName))
+                                                            {
+                                                                <br /><span class="acc-name-sub" style="font-style:italic">📎 @ch.ItemName</span>
+                                                            }
+                                                        </td>
+                                                        <td>
+                                                            @ch.MonthLabel<br />
+                                                            <span class="acc-name-sub">@_yearDisplay</span>
+                                                        </td>
+                                                        <td><span class="bd-chg-badge @_badgeCls">@ch.ChangeType</span></td>
+                                                        <td class="num">@ch.OldValue.ToString("N0")</td>
+                                                        <td class="num">@ch.NewValue.ToString("N0")</td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+        </div>@* end .bd-left *@
+
+        @* ── RIGHT COLUMN (sidebar) ───────────────────────────── *@
+        <div class="bd-right">
+
+            @* Section: Metadata *@
+            <div class="bd-card">
+                <div class="bd-card-head">
+                    <span class="bd-card-title">ข้อมูลคำขอ</span>
+                </div>
+                <div class="bd-meta-list">
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">ผู้สร้าง</span>
+                        <span class="bd-meta-value">@Model.CreatedByName</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">วันที่สร้าง</span>
+                        <span class="bd-meta-value">@Model.CreatedAtDisplay</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">แก้ไขล่าสุด</span>
+                        <span class="bd-meta-value">@Model.LastModifiedDisplay</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">จำนวนครั้งที่แก้ไข</span>
+                        <span class="bd-meta-value">@Model.RevisionCount ครั้ง</span>
+                    </div>
+                    <div class="bd-meta-row">
+                        <span class="bd-meta-label">ประเภท</span>
+                        <span class="bd-meta-value">@Model.RequestTypeName</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>@* end .bd-right *@
+
+    </div>@* end .bd-layout *@
+</div>@* end #tab-history *@
+
+@* ══ Shared budget table partial ═════════════════════════════ *@
+@functions {
+    static string N(decimal? v) => v.HasValue ? v.Value.ToString("#,##0") : "—";
+    static string Nx(decimal? v) => v.HasValue ? v.Value.ToString("#,##0") : "";
+}
+
+@* ══ TAB 3: BUDGET SUMMARY ═══════════════════════════════════ *@
+<div class="bd-tab-content" id="tab-budget">
+    <div class="bd-budget-table">
+
+        <!-- Filter bar -->
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+            <span style="font-size:13px;font-weight:600;color:var(--text-primary)">แสดง:</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="budgetFilter" value="all" checked
+                       onchange="applyBudgetFilter(this.value)" /> ทั้งหมด
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="budgetFilter" value="filled"
+                       onchange="applyBudgetFilter(this.value)" /> มีค่ากรอก
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="budgetFilter" value="empty"
+                       onchange="applyBudgetFilter(this.value)" /> ไม่มีค่ากรอก
+            </label>
+            <input type="search" id="budgetSearch" placeholder="ค้นหาตามชื่อ/รหัส..." oninput="applyBudgetFilter()"
+                   style="margin-left:auto;padding:6px 12px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:220px;outline:none" />
+        </div>
+
+        <div class="table-wrap">
+            <div class="table-scroll">
+                <table class="bt" id="budgetSummaryTable">
+                    <colgroup>
+                        <col style="width:280px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:130px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th class="th-cat" rowspan="2">รายละเอียด</th>
+                            <th class="th-year-now" colspan="4">@Model.OpexTable.CurrentYear (CURRENT)</th>
+                            <th class="th-year-requested">@(Model.OpexTable.CurrentYear + 1)</th>
+                            <th class="th-year-next">@(Model.OpexTable.CurrentYear + 2)</th>
+                            <th class="th-year-next">@(Model.OpexTable.CurrentYear + 3)</th>
+                        </tr>
+                        <tr>
+                            <th class="th-sub th-sub-now">BUDGET</th>
+                            <th class="th-sub th-sub-now">ACTUAL</th>
+                            <th class="th-sub th-sub-now">FORECAST</th>
+                            <th class="th-sub th-sub-now">REMAINING</th>
+                            <th class="th-sub th-sub-requested">BUDGET</th>
+                            <th class="th-sub th-sub-next">BUDGET</th>
+                            <th class="th-sub th-sub-next">BUDGET</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var sec in Model.OpexTable.Sections)
+                        {
+                            <tr class="bd-section-row" data-section="@sec.GroupKey">
+                                <td colspan="8">@sec.SectionName</td>
+                            </tr>
+                            @foreach (var item in sec.Items)
+                            {
+                                // "กรอกแล้ว" = มี non-zero ใน Actual / Forecast / Y1-Y3.
+                                // ไม่นับ Budget เพราะเป็น historical reference จาก
+                                // BUDGETDETAIL (ปีก่อน) ไม่ใช่ค่าที่ผู้ใช้กรอกใน request นี้.
+                                // ใช้กฎเดียวกันทุกที่: Detail (3 tabs) + Create/Edit OPEX JS.
+                                var hasFilled = item.Values.Actual   != 0
+                                             || item.Values.Forecast != 0
+                                             || item.Values.Budget1  != 0
+                                             || item.Values.Budget2  != 0
+                                             || item.Values.Budget3  != 0;
+                                <tr class="cat-row bd-cat-row"
+                                    data-cat="@item.CatId"
+                                    data-section="@sec.GroupKey"
+                                    data-has-value="@(hasFilled ? 1 : 0)"
+                                    data-expanded="false">
+                                    <td class="td-sticky">
+                                        <i class="fa-solid fa-chevron-right bd-chevron"></i>@item.Label
+                                    </td>
+                                    <td class="cell-now">@N(item.Values.Budget)</td>
+                                    <td class="cell-now">@N(item.Values.Actual)</td>
+                                    <td class="cell-now">@N(item.Values.Forecast)</td>
+                                    <td class="cell-now @(item.Values.RemPositive ? "bd-rem-pos" : "")">@Nx(item.Values.Remaining)</td>
+                                    <td class="cell-requested">@N(item.Values.Budget1)</td>
+                                    <td class="cell-next">@N(item.Values.Budget2)</td>
+                                    <td class="cell-next">@N(item.Values.Budget3)</td>
+                                </tr>
+                                @foreach (var m in item.SubRows)
+                                {
+                                    <tr class="month-row" data-parent="@item.CatId" style="display:none">
+                                        <td class="td-sticky"><span class="v-line"></span>@m.PeriodLabel</td>
+                                        <td class="cell-now">@N(m.Values.Budget)</td>
+                                        <td class="cell-now">@N(m.Values.Actual)</td>
+                                        <td class="cell-now">@N(m.Values.Forecast)</td>
+                                        <td class="cell-now"></td>
+                                        <td class="cell-requested">@N(m.Values.Budget1)</td>
+                                        <td class="cell-next">@N(m.Values.Budget2)</td>
+                                        <td class="cell-next">@N(m.Values.Budget3)</td>
+                                    </tr>
+                                }
+                            }
+                            <tr class="group-subtotal-row" data-group="@sec.GroupKey">
+                                <td class="td-sticky-subtotal">@sec.SubtotalLabel</td>
+                                <td class="cell-total">@N(sec.SubtotalValues.Budget)</td>
+                                <td class="cell-total" style="border-left:1px solid var(--primary-08)">@N(sec.SubtotalValues.Actual)</td>
+                                <td class="cell-total" style="border-left:1px solid var(--primary-08)">@N(sec.SubtotalValues.Forecast)</td>
+                                <td class="cell-total" style="border-left:1px solid var(--primary-08)">@Nx(sec.SubtotalValues.Remaining)</td>
+                                <td class="cell-total">@N(sec.SubtotalValues.Budget1)</td>
+                                <td class="cell-total" style="border-left:1px solid var(--primary-08)">@N(sec.SubtotalValues.Budget2)</td>
+                                <td class="cell-total" style="border-left:1px solid var(--primary-08)">@N(sec.SubtotalValues.Budget3)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="tfoot-row">
+                            <td class="td-sticky">@Model.OpexTable.Footer.Label</td>
+                            <td>@N(Model.OpexTable.Footer.Values.Budget)</td>
+                            <td>@N(Model.OpexTable.Footer.Values.Actual)</td>
+                            <td>@N(Model.OpexTable.Footer.Values.Forecast)</td>
+                            <td class="@(Model.OpexTable.Footer.Values.RemPositive ? "bd-rem-pos-foot" : "")">
+                                @Nx(Model.OpexTable.Footer.Values.Remaining)
+                            </td>
+                            <td>@N(Model.OpexTable.Footer.Values.Budget1)</td>
+                            <td>@N(Model.OpexTable.Footer.Values.Budget2)</td>
+                            <td>@N(Model.OpexTable.Footer.Values.Budget3)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>@* end #tab-budget *@
+
+@* ══ TAB 4: รายละเอียดสมองกล ══════════════════════════════════ *@
+@* Brain monthly banner removed (mirrors Create Step 2) — helpers brainMonthData/monthShort no longer needed. *@
+<div class="bd-tab-content" id="tab-brain">
+    <div class="bd-budget-table">
+
+        @* Brain budget cards + monthly Actual/Forecast banner removed — mirrors Create Step 2 (filter + table only). *@
+
+        <!-- Brain filter bar -->
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+            <span style="font-size:13px;font-weight:600;color:var(--text-primary)">แสดง:</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="brainFilter" value="all" checked
+                       onchange="applyBrainFilter(this.value)" /> ทั้งหมด
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="brainFilter" value="filled"
+                       onchange="applyBrainFilter(this.value)" /> มีค่ากรอก
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="brainFilter" value="empty"
+                       onchange="applyBrainFilter(this.value)" /> ไม่มีค่ากรอก
+            </label>
+            <input type="search" id="brainSearch" placeholder="ค้นหาตามชื่อ/รหัส..." oninput="applyBrainFilter()"
+                   style="margin-left:auto;padding:6px 12px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:220px;outline:none" />
+        </div>
+
+        <!-- Brain table: 8-col read-only — mirrors Opex (BUDGET·ACTUAL·FORECAST·REMAINING | 3×BUDGET) -->
+        <div class="table-wrap">
+            <div class="table-scroll">
+                <table class="bt" id="brainSummaryTable">
+                    <colgroup>
+                        <col style="width:320px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th class="th-cat" rowspan="2">รายละเอียด</th>
+                            <th class="th-year-now" colspan="4">@Model.BrainTable.CurrentYear (CURRENT)</th>
+                            <th class="th-year-requested">@(Model.BrainTable.CurrentYear + 1)</th>
+                            <th class="th-year-next">@(Model.BrainTable.CurrentYear + 2)</th>
+                            <th class="th-year-next">@(Model.BrainTable.CurrentYear + 3)</th>
+                        </tr>
+                        <tr>
+                            <th class="th-sub th-sub-now">Budget</th>
+                            <th class="th-sub th-sub-now">Actual</th>
+                            <th class="th-sub th-sub-now">Forecast</th>
+                            <th class="th-sub th-sub-now">Remaining</th>
+                            <th class="th-sub th-sub-requested">Budget</th>
+                            <th class="th-sub th-sub-next">Budget</th>
+                            <th class="th-sub th-sub-next">Budget</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var sec in Model.BrainTable.Sections)
+                        {
+                            <tr class="bd-section-row bd-group-row" data-section="@sec.GroupKey">
+                                <td class="td-sticky"><span class="chevron">›</span> @Html.Raw(sec.SectionName)</td>
+                                <td class="cell-now">@Nx(sec.SubtotalValues.Budget)</td>
+                                <td class="cell-now">@N(sec.SubtotalValues.Actual)</td>
+                                <td class="cell-now">@N(sec.SubtotalValues.Forecast)</td>
+                                <td class="cell-now @(sec.SubtotalValues.RemPositive ? "bd-rem-pos" : "")">@Nx(sec.SubtotalValues.Remaining)</td>
+                                <td class="cell-requested">@N(sec.SubtotalValues.Budget1)</td>
+                                <td class="cell-next">@N(sec.SubtotalValues.Budget2)</td>
+                                <td class="cell-next">@N(sec.SubtotalValues.Budget3)</td>
+                            </tr>
+                            @foreach (var item in sec.Items)
+                            {
+                                // Brain "กรอกแล้ว" rule — เพิ่ม Actual เพื่อให้ตรงกับ
+                                // OPEX / Asset (เคยขาด Actual ทำให้ Brain ที่มี
+                                // ค่าใช้จ่ายจริงแล้วถูกจัดเป็น "ยังไม่ได้กรอก" ผิด).
+                                var brainHasFilled = item.Values.Actual   != 0
+                                                  || item.Values.Forecast != 0
+                                                  || item.Values.Budget1  != 0
+                                                  || item.Values.Budget2  != 0
+                                                  || item.Values.Budget3  != 0;
+                                <tr class="cat-row bd-cat-row"
+                                    data-cat="@item.CatId"
+                                    data-section="@sec.GroupKey"
+                                    data-has-value="@(brainHasFilled ? 1 : 0)"
+                                    data-expanded="false"
+                                    style="display:none">
+                                    <td class="td-sticky">
+                                        <i class="fa-solid fa-chevron-right bd-chevron"></i>@Html.Raw(item.Label)
+                                    </td>
+                                    <td class="cell-now"></td>
+                                    <td class="cell-now">@N(item.Values.Actual)</td>
+                                    <td class="cell-now">@N(item.Values.Forecast)</td>
+                                    <td class="cell-now"></td>
+                                    <td class="cell-requested">@N(item.Values.Budget1)</td>
+                                    <td class="cell-next">@N(item.Values.Budget2)</td>
+                                    <td class="cell-next">@N(item.Values.Budget3)</td>
+                                </tr>
+                                @foreach (var m in item.SubRows)
+                                {
+                                    <tr class="month-row" data-parent="@item.CatId" style="display:none">
+                                        <td class="td-sticky" style="padding-left:40px;position:relative">
+                                            <span class="v-line"></span>@m.PeriodLabel
+                                        </td>
+                                        <td class="cell-now"></td>
+                                        <td class="cell-now">@N(m.Values.Actual)</td>
+                                        <td class="cell-now">@N(m.Values.Forecast)</td>
+                                        <td class="cell-now"></td>
+                                        <td class="cell-requested">@N(m.Values.Budget1)</td>
+                                        <td class="cell-next">@N(m.Values.Budget2)</td>
+                                        <td class="cell-next">@N(m.Values.Budget3)</td>
+                                    </tr>
+                                }
+                            }
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="tfoot-row">
+                            <td class="td-sticky">@Model.BrainTable.Footer.Label</td>
+                            <td>@N(Model.BrainTable.Footer.Values.Budget)</td>
+                            <td>@N(Model.BrainTable.Footer.Values.Actual)</td>
+                            <td>@N(Model.BrainTable.Footer.Values.Forecast)</td>
+                            <td class="@(Model.BrainTable.Footer.Values.RemPositive ? "bd-rem-pos-foot" : "")">
+                                @Nx(Model.BrainTable.Footer.Values.Remaining)
+                            </td>
+                            <td>@N(Model.BrainTable.Footer.Values.Budget1)</td>
+                            <td>@N(Model.BrainTable.Footer.Values.Budget2)</td>
+                            <td>@N(Model.BrainTable.Footer.Values.Budget3)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>@* end #tab-brain *@
+
+@* ══ TAB 5: รายละเอียด Asset ══════════════════════════════════ *@
+@* Embed per-account monthly data for JS banner updates *@
+<script>
+    // Keyed by AccountCode — each entry has monthly actual/forecast for the banner
+    window.__assetData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+        Model.AssetAccountCards.ToDictionary(
+            c => c.AccountCode,
+            c => new {
+                budget          = c.TotalBudget,
+                accountName     = c.AccountName,
+                monthlyActual   = c.MonthlyActual   ?? (IReadOnlyList<decimal>)Array.Empty<decimal>(),
+                monthlyForecast = c.MonthlyForecast ?? (IReadOnlyList<decimal>)Array.Empty<decimal>()
+            })
+    ));
+</script>
+@* Asset banner helpers removed — banner replaced by filter + table (mirrors Create Step 2). *@
+<div class="bd-tab-content" id="tab-asset">
+    <div class="bd-budget-table">
+
+        @* Asset budget banner (account tabs + budget card + monthly strip) removed — mirrors Create Step 2 (filter + table only). *@
+
+        <!-- Asset filter bar -->
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+            <span style="font-size:13px;font-weight:600;color:var(--text-primary)">แสดง:</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="assetFilter" value="all" checked
+                       onchange="applyAssetFilter(this.value)" /> ทั้งหมด
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="assetFilter" value="filled"
+                       onchange="applyAssetFilter(this.value)" /> มีค่ากรอก
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="assetFilter" value="empty"
+                       onchange="applyAssetFilter(this.value)" /> ไม่มีค่ากรอก
+            </label>
+            <input type="search" id="assetSearch" placeholder="ค้นหาตามชื่อ/รหัส..." oninput="applyAssetFilter()"
+                   style="margin-left:auto;padding:6px 12px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:220px;outline:none" />
+        </div>
+
+        <!-- Asset table: 8-col read-only — mirrors Opex (BUDGET·ACTUAL·FORECAST·REMAINING | 3×BUDGET) -->
+        <div class="table-wrap">
+            <div class="table-scroll">
+                <table class="bt" id="assetSummaryTable">
+                    <colgroup>
+                        <col style="width:320px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" /><col style="width:140px" />
+                        <col style="width:140px" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th class="th-cat" rowspan="2">รายละเอียด</th>
+                            <th class="th-year-now" colspan="4">@Model.AssetTable.CurrentYear (CURRENT)</th>
+                            <th class="th-year-requested">@(Model.AssetTable.CurrentYear + 1)</th>
+                            <th class="th-year-next" style="border-left:1px solid var(--primary-12)">@(Model.AssetTable.CurrentYear + 2)</th>
+                            <th class="th-year-next" style="border-left:1px solid var(--primary-12)">@(Model.AssetTable.CurrentYear + 3)</th>
+                        </tr>
+                        <tr>
+                            <th class="th-sub th-sub-now">BUDGET</th>
+                            <th class="th-sub th-sub-now">ACTUAL</th>
+                            <th class="th-sub th-sub-now">FORECAST</th>
+                            <th class="th-sub th-sub-now">REMAINING</th>
+                            <th class="th-sub th-sub-requested">BUDGET</th>
+                            <th class="th-sub th-sub-next">BUDGET</th>
+                            <th class="th-sub th-sub-next">BUDGET</th>
+                        </tr>
+                    </thead>
+                    <tbody id="assetDetailBody">
+                        @foreach (var sec in Model.AssetTable.Sections)
+                        {
+                            <tr class="bd-section-row bd-group-row" data-section="@sec.GroupKey">
+                                <td class="td-sticky"><span class="chevron">›</span> @sec.SectionName</td>
+                                <td class="cell-now">@Nx(sec.SubtotalValues.Budget)</td>
+                                <td class="cell-now">@N(sec.SubtotalValues.Actual)</td>
+                                <td class="cell-now">@N(sec.SubtotalValues.Forecast)</td>
+                                <td class="cell-now @(sec.SubtotalValues.RemPositive ? "bd-rem-pos" : "")">@Nx(sec.SubtotalValues.Remaining)</td>
+                                <td class="cell-requested">@N(sec.SubtotalValues.Budget1)</td>
+                                <td class="cell-next">@N(sec.SubtotalValues.Budget2)</td>
+                                <td class="cell-next">@N(sec.SubtotalValues.Budget3)</td>
+                            </tr>
+                            @foreach (var item in sec.Items)
+                            {
+                                var _hasVal = item.Values.Actual   != 0
+                                          || item.Values.Forecast != 0
+                                          || item.Values.Budget1  != 0
+                                          || item.Values.Budget2  != 0
+                                          || item.Values.Budget3  != 0;
+                                <tr class="cat-row bd-cat-row"
+                                    data-cat="@item.CatId"
+                                    data-section="@sec.GroupKey"
+                                    data-has-value="@(_hasVal ? 1 : 0)"
+                                    data-expanded="false"
+                                    style="display:none">
+                                    <td class="td-sticky">
+                                        <i class="fa-solid fa-chevron-right bd-chevron"></i>@item.Label
+                                    </td>
+                                    <td class="cell-now"></td>
+                                    <td class="cell-now">@N(item.Values.Actual)</td>
+                                    <td class="cell-now">@N(item.Values.Forecast)</td>
+                                    <td class="cell-now"></td>
+                                    <td class="cell-requested">@N(item.Values.Budget1)</td>
+                                    <td class="cell-next">@N(item.Values.Budget2)</td>
+                                    <td class="cell-next">@N(item.Values.Budget3)</td>
+                                </tr>
+                                @foreach (var m in item.SubRows)
+                                {
+                                    <tr class="month-row"
+                                        data-parent="@item.CatId"
+                                        data-section="@sec.GroupKey"
+                                        style="display:none">
+                                        <td class="td-sticky" style="padding-left:40px;position:relative">
+                                            <span class="v-line"></span>@m.PeriodLabel
+                                        </td>
+                                        <td class="cell-now"></td>
+                                        <td class="cell-now">@N(m.Values.Actual)</td>
+                                        <td class="cell-now">@N(m.Values.Forecast)</td>
+                                        <td class="cell-now"></td>
+                                        <td class="cell-requested">@N(m.Values.Budget1)</td>
+                                        <td class="cell-next">@N(m.Values.Budget2)</td>
+                                        <td class="cell-next">@N(m.Values.Budget3)</td>
+                                    </tr>
+                                }
+                            }
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="tfoot-row">
+                            <td class="td-sticky">@Model.AssetTable.Footer.Label</td>
+                            <td>@N(Model.AssetTable.Footer.Values.Budget)</td>
+                            <td>@N(Model.AssetTable.Footer.Values.Actual)</td>
+                            <td>@N(Model.AssetTable.Footer.Values.Forecast)</td>
+                            <td class="@(Model.AssetTable.Footer.Values.RemPositive ? "bd-rem-pos-foot" : "")">
+                                @Nx(Model.AssetTable.Footer.Values.Remaining)
+                            </td>
+                            <td>@N(Model.AssetTable.Footer.Values.Budget1)</td>
+                            <td>@N(Model.AssetTable.Footer.Values.Budget2)</td>
+                            <td>@N(Model.AssetTable.Footer.Values.Budget3)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>@* end #tab-asset *@
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/quill@2/dist/quill.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.js"></script>
+    <script src="~/js/pages/budget/detail.js" asp-append-version="true"></script>
+    <script>
+        const quill = new Quill('#bd-quill-editor', {
+            theme: 'snow',
+            placeholder: 'เขียนความคิดเห็น...',
+            modules: {
+                toolbar: [
+                    [{ 'header': [1, 2, 3, false] }],
+                    ['bold', 'italic', 'underline', 'strike'],
+                    [{ 'color': [] }, { 'background': [] }],
+                    [{ 'list': 'ordered' }, { 'list': 'bullet' }],
+                    ['blockquote', 'code-block'],
+                    ['link', 'image'],
+                    [{ 'align': [] }],
+                    ['clean']
+                ]
+            }
+        });
+
+        // ── Image upload helper ────────────────────────────────────────
+        async function uploadAndInsertImage(file) {
+            const MAX_IMG = 5 * 1024 * 1024;
+            if (file.size > MAX_IMG) {
+                alert('ขนาดรูปภาพต้องไม่เกิน 5 MB');
+                return;
+            }
+            const form = new FormData();
+            form.append('file', file);
+            let url;
+            try {
+                const res = await fetch(window.apiUrl('api/budget/image'), { method: 'POST', body: form });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert(err.error || 'ไม่สามารถอัปโหลดรูปภาพได้');
+                    return;
+                }
+                ({ url } = await res.json());
+            } catch {
+                alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+                return;
+            }
+            const range = quill.getSelection(true);
+            quill.insertEmbed(range ? range.index : quill.getLength(), 'image', url, 'user');
+            quill.setSelection((range ? range.index : quill.getLength()) + 1);
+        }
+
+        // 1. Toolbar image button — replace default (which prompts for base64)
+        quill.getModule('toolbar').addHandler('image', () => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/jpeg,image/png,image/gif,image/webp';
+            input.onchange = () => { if (input.files[0]) uploadAndInsertImage(input.files[0]); };
+            input.click();
+        });
+
+        // 2. Clipboard paste (Ctrl+V / right-click paste)
+        quill.root.addEventListener('paste', (e) => {
+            const items = Array.from(e.clipboardData?.items ?? []);
+            const imgItem = items.find(i => i.type.startsWith('image/'));
+            if (!imgItem) return;          // let Quill handle text paste normally
+            e.preventDefault();
+            const file = imgItem.getAsFile();
+            if (file) uploadAndInsertImage(file);
+        });
+
+        // 3. Drag-and-drop image onto editor
+        quill.root.addEventListener('dragover', (e) => e.preventDefault());
+        quill.root.addEventListener('drop', (e) => {
+            const files = Array.from(e.dataTransfer?.files ?? []);
+            const imgFile = files.find(f => f.type.startsWith('image/'));
+            if (!imgFile) return;
+            e.preventDefault();
+            uploadAndInsertImage(imgFile);
+        });
+
+        const MAX_CHARS = 1800;
+        const WARN_THRESHOLD = 1620; // 90%
+        quill.on('text-change', function () {
+            const len     = quill.getLength() - 1; // Quill always counts trailing \n
+            const counter = document.getElementById('bd-char-counter');
+            counter.textContent = `${len} / ${MAX_CHARS}`;
+            counter.classList.toggle('bd-counter-warn',  len >= WARN_THRESHOLD && len < MAX_CHARS);
+            counter.classList.toggle('bd-counter-limit', len >= MAX_CHARS);
+        });
+
+        // requestGuid is available via window.__bdPage.id (set above)
+        var requestGuid = (window.__bdPage || {}).id || '';
+
+        // ── File attachment handlers ──────────────────────────────
+        document.getElementById('bd-attach-btn')?.addEventListener('click', () => {
+            document.getElementById('bd-file-input').click();
+        });
+
+        document.getElementById('bd-file-input')?.addEventListener('change', function () {
+            const file = this.files[0];
+            if (!file) return;
+            document.getElementById('bd-file-preview-name').textContent = file.name;
+            document.getElementById('bd-file-preview').style.display = 'flex';
+        });
+
+        document.getElementById('bd-file-remove')?.addEventListener('click', () => {
+            document.getElementById('bd-file-input').value = '';
+            document.getElementById('bd-file-preview').style.display = 'none';
+        });
+
+        // ── Send comment (with optional file upload) ──────────────
+        document.getElementById('bd-send-btn')?.addEventListener('click', async () => {
+            const btn = document.getElementById('bd-send-btn');
+            try {
+                // Use root.innerHTML — works across all Quill versions
+                const html      = (quill.root.innerHTML || '').trim();
+                const textOnly  = quill.getText().trim();
+                const fileInput = document.getElementById('bd-file-input');
+                const hasFile   = fileInput.files.length > 0;
+
+                // Guard: nothing to send
+                if ((!textOnly || textOnly === '\n') && !hasFile) return;
+
+                // Guard: text too long
+                if (textOnly.replace(/\n$/, '').length > MAX_CHARS) {
+                    alert('ข้อความยาวเกิน ' + MAX_CHARS + ' ตัวอักษร');
+                    return;
+                }
+
+                if (btn) btn.disabled = true;
+
+                // Step 1: upload file attachment (if any)
+                let attachmentPath = null;
+                if (hasFile) {
+                    const fd = new FormData();
+                    fd.append('file', fileInput.files[0]);
+                    const upRes = await fetch(window.apiUrl('api/budget/attachment'), {
+                        method: 'POST', body: fd
+                    });
+                    if (!upRes.ok) {
+                        alert('อัปโหลดไฟล์ไม่สำเร็จ (' + upRes.status + ')');
+                        return;
+                    }
+                    const upData = await upRes.json();
+                    attachmentPath = upData.url;
+                }
+
+                // Step 2: submit comment
+                const res = await fetch(window.apiUrl(`api/budget/${requestGuid}/comment`), {
+                    method:  'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body:    JSON.stringify({ text: html, attachmentPath })
+                });
+
+                if (res.ok) {
+                    quill.setText('');
+                    fileInput.value = '';
+                    document.getElementById('bd-file-preview').style.display = 'none';
+                    location.reload();
+                } else {
+                    let msg = 'ส่งความคิดเห็นไม่สำเร็จ (' + res.status + ')';
+                    try {
+                        const err = await res.json();
+                        if (err?.error) msg += ': ' + err.error;
+                    } catch { /* ignore non-JSON body */ }
+                    alert(msg);
+                    console.error('[AddComment] API error', res.status);
+                }
+            } catch (ex) {
+                console.error('[AddComment] Unexpected error:', ex);
+                alert('เกิดข้อผิดพลาดที่ไม่คาดคิด กรุณาลองใหม่');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+    </script>
+}

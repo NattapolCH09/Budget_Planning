@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build *)",
+      "Bash(dotnet restore *)",
+      "Bash(dotnet test *)",
+      "Bash(git status)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git show *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "$data = [Console]::In.ReadToEnd() | ConvertFrom-Json; if ($data.tool_input.file_path -match '\\.sql$') { Write-Output '{\"continue\":false,\"stopReason\":\"BLOCKED per CLAUDE.md §4: Creating .sql files is prohibited. Never generate DDL or SQL files.\"}'; exit 1 }",
+            "timeout": 10,
+            "statusMessage": "Checking file type..."
+          }
+        ]
+      }
+    ]
+  }
+}

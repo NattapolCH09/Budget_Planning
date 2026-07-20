@@ -1,0 +1,29 @@
+/* chips */
+.chip {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.chip-draft {
+    background: #F3F4F6;
+    color: #374151;
+}
+
+.chip-review {
+    background: rgba(251,222,20,.18);
+    color: #1f2937;
+    box-shadow: inset 0 0 0 1px rgba(251,222,20,.6);
+}
+
+.chip-pass {
+    background: rgba(29,185,84,.14);
+    color: #065f46;
+}
+
+.chip-fail {
+    background: rgba(230,57,70,.12);
+    color: #7f1d1d;
+}

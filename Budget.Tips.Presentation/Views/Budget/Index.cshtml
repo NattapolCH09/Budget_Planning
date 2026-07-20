@@ -1,0 +1,474 @@
+@using Budget.Tips.Application.ViewModels.Budget
+@model BudgetIndexVm
+@inject Budget.Tips.Application.Abstractions.ITestModeService TestMode
+@{
+    ViewData["Title"] = "Budget Overview";
+    Layout = "_Layout";
+
+    // Drafter is locked to their own department in the "จัดการ Project" modal (the lock is
+    // also enforced server-side in ProjectsController — this is just the UX preselect/disable).
+    var tmState     = TestMode.Current;
+    var isDrafter   = tmState.IsActive && tmState.Role == Budget.Tips.Application.Abstractions.TestRole.Drafter;
+    long? lockMapId = isDrafter ? tmState.DepartmentMapId : null;
+
+    // Create scope — who may create a budget for which dept (matches BudgetController.Create):
+    // Drafter/Reviewer → their own ROLEDEPT-assigned department(s) only; Admin / no restriction
+    // → all (null). overview.js hides "สร้างงบประมาณ" on Waiting rows whose department is
+    // outside this scope.
+    IReadOnlyList<long>? createScopeMapIds =
+        (tmState.Role == Budget.Tips.Application.Abstractions.TestRole.Drafter ||
+         tmState.Role == Budget.Tips.Application.Abstractions.TestRole.Reviewer)
+            ? tmState.DepartmentMapIds : null;
+
+    // Multi-department drafter must pick one specific department before bulk "Send to Account" —
+    // submitting always targets exactly one department server-side (see BudgetRequestApiController).
+    var isMultiDeptDrafter = isDrafter && (tmState.DepartmentMapIds?.Count ?? 0) > 1;
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/pages/budget/index.css" asp-append-version="true" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.css" />
+}
+
+@* Bounced back from Edit because someone else holds the slot's edit lock (see
+   BudgetController.Edit / IEditLockService). Reuses this page's existing SweetAlert2
+   toast convention (already loaded here for manage-project.js) rather than new CSS. *@
+@if (TempData["EditLockMsg"] is string editLockMsg && !string.IsNullOrWhiteSpace(editLockMsg))
+{
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'warning',
+                title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(editLockMsg)),
+                showConfirmButton: false,
+                timer: 5000,
+            });
+        });
+    </script>
+}
+
+@* Bounced back from Detail/Edit because this request's department is outside the
+   current Drafter's ROLEDEPT scope (see BudgetController.CanAccessDept). Same
+   SweetAlert2 toast convention as EditLockMsg above. *@
+@if (TempData["AccessMsg"] is string accessMsg && !string.IsNullOrWhiteSpace(accessMsg))
+{
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'warning',
+                title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(accessMsg)),
+                showConfirmButton: false,
+                timer: 5000,
+            });
+        });
+    </script>
+}
+
+<div class="budget-overview-page">
+
+    <div class="bo-container">
+
+        <!-- HEADER -->
+        <div class="bo-header">
+
+            <div>
+                <h1 class="bo-title">Budget Overview</h1>
+                <p class="bo-subtitle">ภาพรวมรายการงบประมาณ</p>
+            </div>
+
+            <div class="bo-header-actions">
+
+                <button class="btn-outline" style="display:none">
+                    <i class="fa-solid fa-file-export"></i>
+                    Export
+                </button>
+
+                @* Bulk submit to To Account — Drafter only. overview.js controls visibility +
+                   label (Send to Account / Update to Account) from the KPI counts. *@
+                @if (isDrafter)
+                {
+                    <button type="button" id="btnSendToAccount" class="bo-send-account" style="display:none">
+                        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                        <span class="bo-send-label">Submit</span>
+                    </button>
+                }
+
+                @* Editing indicator — pill next to the Send/Update button (all roles).
+                   overview.js toggles visibility + count via #editingStrip; click filters EDITING. *@
+                <button type="button" id="editingStrip" class="bo-editing-pill" data-status-group="EDITING"
+                        title="กรองเฉพาะรายการที่กำลังแก้ไข"
+                        style="@(Model.EditingCount > 0 ? "" : "display:none")">
+                    <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                    <span class="bo-editing-count">@Model.EditingCount</span>
+                    <span class="bo-editing-text">กำลังแก้ไข</span>
+                </button>
+
+                @* ขอแก้ไข (Revise) indicator — Reviewer/Admin only. A drafter's req-edit sets
+                   STATUS='Revise', which needs a DIFFERENT reviewer decision (approve-revise /
+                   deny-revise, not confirm/reject) than a normal Submit — surfaced separately here
+                   instead of hiding inside the cumulative "Submit" card. Drafter keeps the
+                   current cards/pill only (this pill doesn't exist in their DOM at all). *@
+                @if (!isDrafter)
+                {
+                    <button type="button" id="reviseStrip" class="bo-editing-pill bo-revise-pill" data-status-group="REVISE"
+                            title="กรองเฉพาะรายการที่ขอแก้ไข"
+                            style="@(Model.ReviseCount > 0 ? "" : "display:none")">
+                        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                        <span class="bo-editing-count">@Model.ReviseCount</span>
+                        <span class="bo-editing-text">ขอแก้ไข</span>
+                    </button>
+                }
+
+            </div>
+
+        </div>
+
+
+        <!-- MAIN CARD -->
+        <div class="bo-main-card">
+
+            <!-- SUMMARY CARDS -->
+            @* Cards are clickable filters — data-status-group sets the Status filter
+               (same keys as BudgetStatusGroup). Total has no group so clicking it
+               clears the status filter. *@
+            <div class="bo-summary-grid">
+
+                <div class="bo-summary-card summary-total" data-status-group="">
+                    <div class="bo-summary-label">TOTAL</div>
+                    <div class="bo-summary-value">@Model.TotalRequests</div>
+                    <div class="bo-summary-sub">All budgets</div>
+                </div>
+
+                <div class="bo-summary-card summary-waiting" data-status-group="WAITING">
+                    <div class="bo-summary-label">WAITING</div>
+                    <div class="bo-summary-value">@Model.WaitingCount</div>
+                    <div class="bo-summary-sub">No budget yet</div>
+                </div>
+
+                <div class="bo-summary-card summary-draft" data-status-group="DRAFT">
+                    <div class="bo-summary-label">DRAFT</div>
+                    <div class="bo-summary-value">@Model.DraftCount</div>
+                    <div class="bo-summary-sub">Not submitted</div>
+                </div>
+
+                @* To Account = ส่งบัญชีแล้ว — cumulative: นับรวมที่กำลัง Editing ด้วย
+                   (แก้ไขอยู่แต่ยังถือว่าส่งบัญชีแล้ว ไม่ลดค่า) *@
+                <div class="bo-summary-card summary-review" data-status-group="IN_REVIEW">
+                    <div class="bo-summary-label">Submit</div>
+                    <div class="bo-summary-value">@(Model.PendingCount + Model.EditingCount)</div>
+                    <div class="bo-summary-sub">ส่งแล้ว</div>
+                </div>
+
+            </div>
+
+
+            <!-- FILTERS -->
+            <div class="bo-card">
+
+                <div class="bo-card-head">
+                    <h2>ค้นหา</h2>
+                </div>
+
+                <div class="bo-filter-grid">
+
+                    <div class="bo-field">
+                        <label>Department</label>
+                        <select id="filterDept">
+                            @if (!isDrafter)
+                            {
+                                <option value="">All</option>
+                            }
+                            @foreach (var dept in Model.Metadata.Departments)
+                            {
+                                <option value="@dept.MapId">@dept.DepartmentName</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="bo-field">
+                        <label>Fiscal Year</label>
+                        <select id="filterYear">
+                            @foreach (var fy in Model.Metadata.FiscalYears)
+                            {
+                                <option value="@fy" selected="@(fy == Model.Metadata.CurrentFiscalYear)">@fy</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="bo-field">
+                        <label>Type</label>
+                        <select id="filterType">
+                            <option value="">All</option>
+                            @foreach (var t in Model.Metadata.BudgetTypes)
+                            {
+                                <option value="@t">@t</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="bo-field">
+                        <label>Status</label>
+                        @* Group keys consumed by BudgetStatusGroup.Resolve — same keys the
+                           KPI cards send when clicked. EDITING and REVISE are hidden options: not
+                           shown in the menu (reach them via the Editing / ขอแก้ไข pills), but the
+                           select can still display them when a pill sets it. APPROVED is excluded. *@
+                        <select id="filterStatus">
+                            <option value="">ALL</option>
+                            <option value="WAITING">WAITING</option>
+                            <option value="DRAFT">DRAFT</option>
+                            <option value="IN_REVIEW">SUBMIT</option>
+                            <option value="EDITING" hidden>EDITING</option>
+                            <option value="REVISE" hidden>REVISE</option>
+                        </select>
+                    </div>
+
+                </div>
+
+                @* Filters apply automatically on `change` (see overview.js).
+                   Only Reset remains — Apply was removed to make the UI feel live. *@
+                <div class="bo-filter-actions">
+
+                    <button class="btn-ghost" onclick="resetFilters()">
+                        Reset
+                    </button>
+
+                </div>
+
+            </div>
+
+
+            <!-- TABLE -->
+            <div class="bo-card">
+
+                <div class="bo-card-head bo-card-head--table">
+
+                    <div>
+                        <h2>Budgets</h2>
+                        <p>รายการงบประมาณ</p>
+                    </div>
+
+                    <div class="bo-table-tools">
+
+                        @* Compact search — page size dropdown moved to the table footer
+                           so it sits next to the pager, matching User Permissions. *@
+                        <div class="bo-search bo-search--compact">
+                            <i class="fa-solid fa-magnifying-glass"></i>
+                            <input id="searchBox" type="text"
+                                   placeholder="Search..." autocomplete="off" />
+                        </div>
+
+                        @* Opens the จัดการ/สร้าง Project modal (manage-project.js binds by id). *@
+                        <button type="button" class="btn-outline" id="bo-manage-project-btn">
+                            <i class="fa-solid fa-folder-plus"></i>
+                            เพิ่มงบประมาณ
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                <div class="bo-table-wrap">
+
+                    <table class="bo-table sortable">
+
+                        <thead>
+                            <tr>
+                                <th style="min-width:160px">Budget Ref</th>
+                                <th>Dept</th>
+                                <th>FY</th>
+                                <th>Type</th>
+                                <th style="min-width:130px">Project Code</th>
+                                <th style="min-width:240px">Project Name</th>
+                                <th style="text-align:right">Total</th>
+                                <th>Status</th>
+                                <th class="no-sort" style="min-width:160px; text-align:center;">Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="overviewTableBody">
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+
+                <!-- TABLE FOOTER: page info + pager + per-page size -->
+                <div class="bo-table-footer">
+
+                    <div class="bo-page-info" id="pageInfo">
+                        แสดง <span id="pageStart">0</span>-<span id="pageEnd">0</span>
+                        จาก <span id="pageTotal">0</span> รายการ
+                    </div>
+
+                    <div class="bo-pagination-wrap">
+                        <div class="bo-pagination" id="pagination"></div>
+
+                        <div class="bo-page-size">
+                            <label for="pageSize">ต่อหน้า</label>
+                            <select id="pageSize" class="bo-mini-select">
+                                <option value="5" selected>5</option>
+                                <option value="10">10</option>
+                                <option value="20">20</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+@* ── จัดการ Project modal ───────────────────────────────────────────────── *@
+<div id="mp-modal" class="mp-modal-overlay" style="display:none;">
+    <div class="mp-modal">
+        <div class="mp-modal-header">
+            <h2 class="mp-title">เพิ่มงบประมาณ</h2>
+            <button type="button" class="mp-close" id="mp-close" aria-label="ปิด">&times;</button>
+        </div>
+        <div class="mp-modal-body">
+
+            <div class="mp-filter">
+                <div class="mp-field">
+                    <label>หน่วยงาน (Department)</label>
+                    <select id="mp-dept" @(isDrafter && Model.Metadata.Departments.Count <= 1 ? "disabled" : null)>
+                        @foreach (var dept in Model.Metadata.Departments)
+                        {
+                            if (lockMapId.HasValue && dept.MapId == lockMapId.Value)
+                            {
+                                <option value="@dept.MapId" selected>@dept.DepartmentName</option>
+                            }
+                            else
+                            {
+                                <option value="@dept.MapId">@dept.DepartmentName</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="mp-field">
+                    <label>ปีงบประมาณ</label>
+                    <input type="text" id="mp-year" class="mp-locked" value="2027" disabled />
+                </div>
+            </div>
+
+            @* Search — no label; type to search. *@
+            <div class="mp-search" id="mp-search-wrap">
+                <div class="mp-field">
+                    <input type="text" id="mp-search" placeholder="ค้นหา รหัส หรือ ชื่อ Project" />
+                </div>
+            </div>
+
+            @* Shared table — used by both Project and BAU modes. *@
+            <table class="mp-table sortable">
+                <thead>
+                    <tr><th style="width:22%">รหัส</th><th>ชื่อ</th><th style="width:18%">ปีงบประมาณ</th><th class="mp-col-actions no-sort">จัดการ</th></tr>
+                </thead>
+                <tbody id="mp-tbody">
+                    <tr><td colspan="4" class="mp-muted">— เลือกแผนก —</td></tr>
+                </tbody>
+            </table>
+
+            @* Create — Project *@
+            <div class="mp-create" id="mp-project-create">
+                <h3 class="mp-section-title">สร้าง Project ใหม่</h3>
+                <div class="mp-create-grid">
+                    <div class="mp-field">
+                        <label>ชื่อ Project</label>
+                        <input type="text" id="mp-new-name" placeholder="ชื่อ Project" />
+                    </div>
+                    <div class="mp-field">
+                        <label>รหัส Project</label>
+                        <input type="text" id="mp-preview" class="mp-locked mp-mono" disabled placeholder="—" />
+                    </div>
+                    <div style="display:flex; gap:8px; align-self:end">
+                        <button type="button" class="btn-primary mp-btn" id="mp-create-btn">สร้าง Project</button>
+                        <button type="button" class="btn-outline mp-btn" id="mp-bau-create" title="งบ BAU มีได้แผนกละ 1 รายการต่อปี">สร้าง BAU</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<style>
+    .mp-modal-overlay { position: fixed; inset: 0; background: rgba(17,24,39,.5); z-index: 1050; align-items: flex-start; justify-content: center; }
+    .mp-modal { background: #fff; border-radius: 12px; width: min(680px, 94vw); margin-top: 6vh; box-shadow: 0 20px 60px rgba(0,0,0,.28); max-height: 88vh; display: flex; flex-direction: column; }
+    .mp-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px; border-bottom: 1px solid #eef0f2; }
+    .mp-title { margin: 0; font-size: 19px; font-weight: 700; color: #111827; }
+    .mp-close { border: none; background: none; font-size: 26px; line-height: 1; cursor: pointer; color: #9ca3af; }
+    .mp-close:hover { color: #4b5563; }
+    .mp-modal-body { padding: 24px; overflow-y: auto; }
+
+    /* Budget Type segmented control (BAU / Project) — local to this modal. */
+    .mp-typebar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .mp-type-label { font-size: 13px; color: #6b7280; }
+    .seg-ctrl { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+    .seg-btn { border: none; background: #fff; padding: 8px 20px; font-size: 14px; color: #374151; cursor: pointer; }
+    .seg-btn + .seg-btn { border-left: 1px solid #d1d5db; }
+    .seg-btn.active { background: #2563eb; color: #fff; font-weight: 600; }
+
+    .mp-filter, .mp-search, .mp-create-grid { display: grid; align-items: end; margin-bottom: 20px; }
+    .mp-filter { grid-template-columns: 1fr 150px; gap: 16px; }
+    .mp-search { grid-template-columns: 1fr auto; gap: 12px; }
+    .mp-create-grid { grid-template-columns: 1fr 160px auto; gap: 12px; margin-bottom: 0; }
+
+    .mp-field { display: flex; flex-direction: column; }
+    .mp-field label { font-size: 13px; color: #6b7280; margin-bottom: 6px; }
+    .mp-field select, .mp-field input { height: 40px; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; color: #111827; background: #fff; box-sizing: border-box; }
+    .mp-field select:focus, .mp-field input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+    .mp-locked { background: #f3f4f6 !important; color: #6b7280 !important; cursor: not-allowed; }
+    .mp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .3px; }
+
+    .mp-btn { height: 40px; box-sizing: border-box; white-space: nowrap; align-self: end; display: inline-flex; align-items: center; justify-content: center; }
+
+    .mp-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    .mp-table thead th { background: #f9fafb; font-size: 13px; text-transform: uppercase; letter-spacing: .3px; color: #6b7280; font-weight: 600; padding: 10px 12px; text-align: left; border-bottom: 1px solid #eee; }
+    .mp-table tbody td { font-size: 14px; color: #111827; padding: 11px 12px; border-bottom: 1px solid #eee; }
+    .mp-table th.mp-col-actions, .mp-table td.mp-actions { text-align: right; white-space: nowrap; }
+    .mp-muted { color: #9ca3af; text-align: center; }
+    .mp-link { border: none; background: none; cursor: pointer; font-size: 13px; padding: 0; font-weight: 600; }
+    .mp-link + .mp-link { margin-left: 14px; }
+    .mp-rename { color: #2563eb; }
+    .mp-del { color: #dc2626; }
+    .mp-lock { color: #9ca3af; font-size: 13px; }
+
+    .mp-create { padding-top: 20px; border-top: 1px solid #eef0f2; }
+    .mp-section-title { margin: 0 0 14px; font-size: 14px; font-weight: 600; color: #111827; }
+
+    /* SweetAlert2 text input (rename dialog) — counter the app's global input{width:100%}
+       so border+padding stay inside the popup's side padding instead of overflowing the card. */
+    .swal2-popup .swal2-input { box-sizing: border-box; width: calc(100% - 3em); margin-left: 1.5em; margin-right: 1.5em; }
+</style>
+
+@section Scripts {
+
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.js"></script>
+    <script>
+        // Create scope for the "สร้างงบประมาณ" action: null = any dept (Admin);
+        // an array = only those depts' Waiting rows may create (Drafter/Reviewer → own dept(s)).
+        window.BO_CREATE_SCOPE_MAPIDS = @Html.Raw(createScopeMapIds is null
+            ? "null"
+            : "[" + string.Join(",", createScopeMapIds) + "]");
+
+        // True when this Drafter holds ROLEDEPT permission for more than one department —
+        // "Send to Account" then requires a specific Department filter pick (not "All").
+        window.BT_MULTI_DEPT_DRAFTER = @(isMultiDeptDrafter ? "true" : "false");
+    </script>
+    <script src="~/js/pages/budget/overview.js" asp-append-version="true"></script>
+    <script src="~/js/pages/budget/manage-project.js" asp-append-version="true"></script>
+
+}

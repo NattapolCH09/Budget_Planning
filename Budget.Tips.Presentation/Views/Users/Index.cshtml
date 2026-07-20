@@ -1,0 +1,627 @@
+@using Budget.Tips.Application.ViewModels.Common
+@using Budget.Tips.Application.ViewModels.User
+@using Budget.Tips.Domain.Entities.User
+@model PagedResult<UserListItemVm>
+@{
+    ViewData["Title"] = "จัดการสิทธิ์ผู้ใช้งาน";
+    Layout = "_Layout";
+
+    // Sticky filter values from controller.
+    var fSearch       = (string?)ViewBag.Search;
+    var fRole         = (string?)ViewBag.Role;
+    var fMapId        = ViewBag.MapId as long?;
+    var fActiveStatus = (string?)ViewBag.ActiveStatus ?? "";   // null/"" = ทั้งหมด
+    var fPageSize     = (int)(ViewBag.PageSize ?? 20);
+
+    // Pre-built query-string for pager links (without page number)
+    string Q(string? s) => s is null ? "" : System.Net.WebUtility.UrlEncode(s);
+    var qsBase =
+        $"search={Q(fSearch)}&role={Q(fRole)}&mapId={(fMapId?.ToString() ?? "")}" +
+        $"&activeStatus={Q(fActiveStatus)}&pageSize={fPageSize}";
+}
+
+@Html.AntiForgeryToken()
+
+<div class="bt-content" style="display:flex;flex-direction:column;gap:12px">
+
+    <!-- ===== Card 1: Header ===== -->
+    <div class="card">
+        <div class="bt-card-header">
+            <div>
+                <h2 class="bt-page-title">จัดการสิทธิ์ผู้ใช้งาน</h2>
+                <p style="margin:0;color:#64748b;font-size:.85rem">
+                    User ที่ลงทะเบียนในระบบ — Role และแผนกที่อนุญาต
+                </p>
+            </div>
+            <div class="bt-card-actions">
+                <button class="bt-btn-primary" id="btnAddUser" type="button">
+                    <i class="fa-solid fa-plus"></i>&nbsp;เพิ่ม User
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Card 2: Filters ===== -->
+    <div class="card">
+        <div class="bt-card-header" style="border-bottom:1px solid #f1f5f9">
+            <h3 style="margin:0;font-size:1rem;font-weight:600">Filters</h3>
+        </div>
+        <form method="get" action="@Url.Action("Index")" id="frmFilters" style="padding:20px 24px">
+            <div class="um-filter-grid">
+
+                <div class="bt-field">
+                    <label for="fSearch">ค้นหา</label>
+                    <input id="fSearch" name="search" class="bt-input"
+                           placeholder="User ID / ชื่อ / Email"
+                           value="@fSearch" autocomplete="off" />
+                </div>
+
+                <div class="bt-field">
+                    <label for="fRole">Role</label>
+                    <select id="fRole" name="role" class="bt-input bt-select">
+                        <option value="" selected="@(string.IsNullOrEmpty(fRole))">ทั้งหมด</option>
+                        <option value="Drafter"  selected="@(fRole == "Drafter")">Drafter</option>
+                        <option value="Reviewer" selected="@(fRole == "Reviewer")">Reviewer</option>
+                        <option value="Admin"    selected="@(fRole == "Admin")">Admin</option>
+                    </select>
+                </div>
+
+                <div class="bt-field">
+                    <label for="fMapId">แผนก</label>
+                    <select id="fMapId" name="mapId" class="bt-input bt-select"
+                            data-current="@(fMapId?.ToString() ?? "")">
+                        <option value="">ทุกแผนก</option>
+                        @* Filled by JS from /Settings/GetActiveDepartments *@
+                    </select>
+                </div>
+
+                <div class="bt-field">
+                    <label>สถานะ</label>
+                    <div class="um-radio-row">
+                        <label class="um-radio-label">
+                            <input type="radio" name="activeStatus" value=""
+                                   @(string.IsNullOrEmpty(fActiveStatus) ? "checked" : "")>
+                            ทั้งหมด
+                        </label>
+                        <label class="um-radio-label">
+                            <input type="radio" name="activeStatus" value="active"
+                                   @(fActiveStatus == "active" ? "checked" : "")>
+                            Active
+                        </label>
+                        <label class="um-radio-label">
+                            <input type="radio" name="activeStatus" value="inactive"
+                                   @(fActiveStatus == "inactive" ? "checked" : "")>
+                            Inactive
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            @* Reset to page 1 on Apply; preserve user's pageSize choice *@
+            <input type="hidden" name="page"     value="1" />
+            <input type="hidden" name="pageSize" value="@fPageSize" />
+
+            <div class="um-filter-actions">
+                <a href="@Url.Action("Index")" class="bt-link" style="padding:8px 14px">Reset</a>
+                <button type="submit" class="bt-btn-primary">
+                    <i class="fa-solid fa-filter"></i>&nbsp;Apply
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ===== Card 3: Users table + pager ===== -->
+    <div class="card">
+        <div class="bt-card-header">
+            <div>
+                <h3 style="margin:0;font-size:1rem;font-weight:600">Users</h3>
+                <span style="color:#94a3b8;font-size:.82rem">@Model.Total รายการ</span>
+            </div>
+        </div>
+
+        <table class="bt-table sortable" id="tblUsers">
+            <thead>
+                <tr>
+                    <th style="width:160px">User ID</th>
+                    <th>ชื่อ</th>
+                    <th style="width:220px">Email</th>
+                    <th style="width:110px;text-align:center">Role</th>
+                    <th style="width:90px;text-align:center">แผนก</th>
+                    <th style="width:90px;text-align:center">สถานะ</th>
+                    <th class="no-sort" style="width:120px;text-align:center">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="um-empty-state">
+                            <i class="fa-solid fa-users-slash"></i>
+                            <div>ไม่พบ user ตามเงื่อนไข</div>
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var u in Model.Items)
+                    {
+                        var roleClass = u.Role switch
+                        {
+                            AppRole.Admin    => "badge-role-admin",
+                            AppRole.Reviewer => "badge-role-reviewer",
+                            _                => "badge-role-drafter",
+                        };
+                        <tr>
+                            <td><code class="user-id">@u.UserId</code></td>
+                            <td>@(u.UserName ?? "—")</td>
+                            <td style="font-size:.85em;color:#475569">@(u.Email ?? "—")</td>
+                            <td style="text-align:center">
+                                <span class="badge-role @roleClass">@u.Role</span>
+                            </td>
+                            <td style="text-align:center">
+                                <span class="badge-count">@u.DeptCount</span>
+                            </td>
+                            <td style="text-align:center">
+                                @if (u.IsActive)
+                                {
+                                    <span class="badge-status badge-status-active">ใช้งาน</span>
+                                }
+                                else
+                                {
+                                    <span class="badge-status badge-status-inactive">ปิดใช้งาน</span>
+                                }
+                            </td>
+                            <td style="text-align:center">
+                                <a href="@Url.Action("Detail", new { userId = u.UserId })"
+                                   class="btn-view-detail">
+                                    <i class="fa-solid fa-eye"></i>
+                                    <span>ดู</span>
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+
+        <!-- ── Pager ── -->
+        <div class="bt-table-footer">
+            <div class="bt-page-info">
+                @if (Model.Total == 0)
+                {
+                    <text>0 รายการ</text>
+                }
+                else
+                {
+                    <text>แสดง @Model.Start–@Model.End จาก @Model.Total รายการ</text>
+                }
+            </div>
+
+            <div class="bt-pagination">
+                @{
+                    var firstDisabled = Model.PageNumber == 1 || Model.Total == 0;
+                    var lastDisabled  = Model.PageNumber >= Model.TotalPages || Model.Total == 0;
+                }
+                <a class="bt-page-btn @(firstDisabled ? "disabled" : "")"
+                   href="?@qsBase&page=1" aria-label="หน้าแรก">«</a>
+                <a class="bt-page-btn @(firstDisabled ? "disabled" : "")"
+                   href="?@qsBase&page=@(Math.Max(1, Model.PageNumber - 1))" aria-label="ก่อนหน้า">‹</a>
+
+                @{
+                    var startPage = Math.Max(1, Model.PageNumber - 2);
+                    var endPage   = Math.Min(Model.TotalPages, startPage + 4);
+                    startPage     = Math.Max(1, endPage - 4);
+                }
+                @for (var p = startPage; p <= endPage; p++)
+                {
+                    <a class="bt-page-btn @(p == Model.PageNumber ? "active" : "")"
+                       href="?@qsBase&page=@p">@p</a>
+                }
+
+                <a class="bt-page-btn @(lastDisabled ? "disabled" : "")"
+                   href="?@qsBase&page=@(Math.Min(Model.TotalPages, Model.PageNumber + 1))"
+                   aria-label="ถัดไป">›</a>
+                <a class="bt-page-btn @(lastDisabled ? "disabled" : "")"
+                   href="?@qsBase&page=@Math.Max(1, Model.TotalPages)"
+                   aria-label="หน้าสุดท้าย">»</a>
+
+                <div class="bt-page-size">
+                    <label for="pgSize">ต่อหน้า</label>
+                    <select id="pgSize" class="bt-input bt-select"
+                            onchange="changePageSize(this.value)">
+                        <option value="10"  selected="@(fPageSize == 10)">10</option>
+                        <option value="20"  selected="@(fPageSize == 20)">20</option>
+                        <option value="50"  selected="@(fPageSize == 50)">50</option>
+                        <option value="100" selected="@(fPageSize == 100)">100</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /bt-content -->
+
+
+@section Styles {
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.css" />
+    <style>
+        /* ── Card header ── */
+        .bt-card-header { display:flex;align-items:center;justify-content:space-between;
+                          gap:12px;padding:20px 24px;border-bottom:1px solid #f1f5f9;
+                          flex-wrap:wrap; }
+        .bt-card-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+
+        /* ── Filter grid ── */
+        .um-filter-grid {
+            display:grid;
+            grid-template-columns:1.5fr 1fr 1.5fr 1.1fr;
+            gap:16px;
+            align-items:end;
+        }
+        @@media (max-width: 900px) {
+            .um-filter-grid { grid-template-columns:1fr 1fr; }
+        }
+        @@media (max-width: 560px) {
+            .um-filter-grid { grid-template-columns:1fr; }
+        }
+        .bt-field label { display:block;font-size:.82rem;font-weight:600;
+                          color:#374151;margin-bottom:4px; }
+        .bt-input { width:100%;padding:8px 12px;border:1px solid #d1d5db;
+                    border-radius:6px;font-size:.9rem;color:#1e293b;
+                    background:#fff;outline:none;transition:border-color .15s; }
+        .bt-input:focus { border-color:#1e3a8a; }
+        .bt-select { appearance:auto; }
+        .um-radio-row { display:flex;gap:12px;padding-top:8px;flex-wrap:wrap; }
+        .um-radio-label { display:inline-flex;align-items:center;gap:6px;
+                          font-size:.88rem;cursor:pointer;color:#374151; }
+        .um-radio-label input { margin:0; }
+
+        .um-filter-actions {
+            margin-top:16px;display:flex;justify-content:flex-end;
+            align-items:center;gap:8px;
+        }
+        .bt-link { color:#64748b;text-decoration:none;font-size:.88rem;
+                   border-radius:6px;transition:color .1s; }
+        .bt-link:hover { color:#1e3a8a;text-decoration:underline; }
+
+        /* ── Table ── */
+        #tblUsers th, #tblUsers td { padding:12px 16px;vertical-align:middle; }
+        #tblUsers tbody tr { border-top:1px solid #f1f5f9;transition:background .1s; }
+        #tblUsers tbody tr:first-child { border-top:none; }
+        #tblUsers tbody tr:hover { background:#f8fafc; }
+
+        .user-id { font-family:ui-monospace,"SF Mono",monospace;font-size:.85em;
+                   color:#1e293b;background:#f1f5f9;padding:2px 6px;border-radius:4px;
+                   font-weight:600; }
+
+        /* ── Role badges ── */
+        .badge-role          { display:inline-block;padding:3px 10px;border-radius:999px;
+                               font-size:.78rem;font-weight:700;white-space:nowrap; }
+        .badge-role-admin    { background:#ede9fe;color:#6d28d9; }
+        .badge-role-reviewer { background:#fef3c7;color:#92400e; }
+        .badge-role-drafter  { background:#dbeafe;color:#1e40af; }
+
+        .badge-status          { display:inline-block;padding:2px 10px;border-radius:999px;
+                                 font-size:.75rem;font-weight:600; }
+        .badge-status-active   { background:#dcfce7;color:#166534; }
+        .badge-status-inactive { background:#f1f5f9;color:#64748b; }
+
+        .badge-count { display:inline-block;min-width:28px;padding:2px 8px;
+                       background:#f1f5f9;color:#475569;border-radius:999px;
+                       font-size:.8rem;font-weight:600;text-align:center; }
+
+        .btn-view-detail { display:inline-flex;align-items:center;gap:6px;
+                           padding:6px 14px;background:#1e3a8a;color:#fff;
+                           border-radius:6px;font-size:.82rem;text-decoration:none;
+                           white-space:nowrap;transition:background .15s; }
+        .btn-view-detail:hover { background:#1e40af;color:#fff; }
+
+        /* ── Empty state ── */
+        .um-empty-state { text-align:center;color:#94a3b8;padding:40px 24px; }
+        .um-empty-state i { font-size:2rem;margin-bottom:8px;display:block; }
+        .um-empty-state div { font-size:.95rem; }
+
+        /* ── Pager ── */
+        .bt-table-footer { display:flex;align-items:center;justify-content:space-between;
+                           gap:12px;padding:12px 24px;border-top:1px solid #f1f5f9;
+                           flex-wrap:wrap; }
+        .bt-page-info { color:#64748b;font-size:.85rem; }
+        .bt-pagination { display:flex;align-items:center;gap:4px;flex-wrap:wrap; }
+        .bt-page-btn {
+            display:inline-flex;align-items:center;justify-content:center;
+            min-width:32px;height:32px;padding:0 8px;
+            border:1px solid #e5e7eb;background:#fff;color:#475569;
+            border-radius:6px;font-size:.85rem;text-decoration:none;
+            transition:background .1s,color .1s,border-color .1s;
+        }
+        .bt-page-btn:hover:not(.disabled):not(.active) { background:#f8fafc; }
+        .bt-page-btn.active   { background:#1e3a8a;color:#fff;border-color:#1e3a8a; }
+        .bt-page-btn.disabled { color:#cbd5e1;pointer-events:none;background:#f9fafb; }
+        .bt-page-size { display:flex;align-items:center;gap:6px;margin-left:8px;
+                        font-size:.85rem;color:#475569; }
+        .bt-page-size select { width:auto;padding:4px 8px;font-size:.85rem; }
+
+        /* ── SweetAlert overrides ── */
+        .swal2-popup { font-family:inherit; }
+        .swal2-html-container { text-align:left !important; }
+    </style>
+}
+
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.js"></script>
+    <script>
+    // ── Page size dropdown (preserves all current filters) ────────────────────
+    function changePageSize(v) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('pageSize', v);
+        url.searchParams.set('page', '1');
+        window.location.href = url.toString();
+    }
+
+    (function () {
+        'use strict';
+
+        // ── Populate dept dropdown from active departments ────────────────────
+        const selMap = document.getElementById('fMapId');
+        const currentMapId = selMap?.dataset.current || '';
+        if (selMap) {
+            fetch(window.apiUrl('Settings/GetActiveDepartments'), {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            })
+            .then(r => r.ok ? r.json() : [])
+            .then(depts => {
+                depts.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.mapId;
+                    opt.textContent = d.label;
+                    if (currentMapId && String(d.mapId) === String(currentMapId))
+                        opt.selected = true;
+                    selMap.appendChild(opt);
+                });
+            })
+            .catch(() => {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = '— โหลดไม่สำเร็จ —';
+                selMap.appendChild(opt);
+            });
+        }
+
+        // ── Helpers (shared with Add User wizard) ─────────────────────────────
+        function esc(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+        function getToken() {
+            return document.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+        }
+        async function postForm(url, fields) {
+            const fd = new FormData();
+            fd.append('__RequestVerificationToken', getToken());
+            for (const [k, v] of Object.entries(fields)) {
+                if (Array.isArray(v))
+                    v.forEach(item => fd.append(k, String(item)));
+                else
+                    fd.append(k, String(v));
+            }
+            const resp = await fetch(url, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: fd,
+            });
+            if (!resp.ok) {
+                const body = await resp.json().catch(() => ({}));
+                throw new Error(body.error || 'เกิดข้อผิดพลาด');
+            }
+            return resp;
+        }
+        function showSuccess(msg) {
+            return Swal.fire({
+                icon: 'success', title: 'สำเร็จ', text: msg,
+                confirmButtonColor: '#1e3a8a',
+                timer: 2000, timerProgressBar: true,
+            });
+        }
+        function showError(msg) {
+            return Swal.fire({
+                icon: 'error', title: 'เกิดข้อผิดพลาด', text: msg,
+                confirmButtonColor: '#dc2626',
+            });
+        }
+        function debounce(fn, ms) {
+            let t;
+            return function (...args) {
+                clearTimeout(t);
+                t = setTimeout(() => fn.apply(this, args), ms);
+            };
+        }
+
+        // ── Add User wizard (unchanged from previous version) ─────────────────
+        let selectedCandidate = null;
+        let deptOptions = [];
+
+        async function loadDeptOptions() {
+            if (deptOptions.length > 0) return;
+            try {
+                const res = await fetch(window.apiUrl('Settings/GetActiveDepartments'));
+                deptOptions = await res.json();
+            } catch {
+                deptOptions = [];
+            }
+        }
+
+        async function openAddUserWizard() {
+            selectedCandidate = null;
+            await loadDeptOptions();
+
+            const result = await Swal.fire({
+                title: 'เพิ่ม User ใหม่',
+                html: `
+                    <div style="display:flex;flex-direction:column;gap:12px;text-align:left">
+                        <div>
+                            <label style="font-size:.85rem;font-weight:600;color:#374151;display:block">
+                                1. ค้นหา User จาก Active Directory <span style="color:#dc2626">*</span>
+                            </label>
+                            <input id="swal-ad-search" type="text"
+                                   placeholder="พิมพ์อย่างน้อย 2 ตัวอักษร…"
+                                   style="width:100%;padding:8px 12px;border:1px solid #d1d5db;
+                                          border-radius:6px;font-size:.9rem;margin-top:4px">
+                            <div id="swal-ad-results" class="swal-ad-results"></div>
+                            <div id="swal-ad-picked" class="swal-ad-picked" hidden></div>
+                        </div>
+                        <div>
+                            <label style="font-size:.85rem;font-weight:600;color:#374151;display:block">
+                                2. Role <span style="color:#dc2626">*</span>
+                            </label>
+                            <div style="display:flex;gap:8px;margin-top:6px">
+                                <label class="swal-role-opt"><input type="radio" name="swal-role" value="Drafter" checked> Drafter</label>
+                                <label class="swal-role-opt"><input type="radio" name="swal-role" value="Reviewer"> Reviewer</label>
+                                <label class="swal-role-opt"><input type="radio" name="swal-role" value="Admin"> Admin</label>
+                            </div>
+                        </div>
+                        <div id="swal-dept-block">
+                            <label style="font-size:.85rem;font-weight:600;color:#374151;display:block">
+                                3. แผนกที่อนุญาต <span style="color:#6b7280;font-weight:400;font-size:.78rem">(Drafter)</span>
+                            </label>
+                            <select id="swal-dept-multi" multiple size="6"
+                                    style="width:100%;padding:8px 12px;border:1px solid #d1d5db;
+                                           border-radius:6px;font-size:.85rem;margin-top:4px">
+                                ${deptOptions.map(d =>
+                                    `<option value="${d.mapId}">${esc(d.label)}</option>`
+                                ).join('')}
+                            </select>
+                            <p style="margin:4px 0 0;color:#6b7280;font-size:.75rem">
+                                Ctrl/Cmd + คลิก เพื่อเลือกหลายแผนก
+                            </p>
+                        </div>
+                    </div>
+                `,
+                width: 600,
+                showCancelButton: true,
+                confirmButtonText: 'บันทึก',
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#1e3a8a',
+                cancelButtonColor: '#6b7280',
+                focusConfirm: false,
+                didOpen: () => {
+                    const inp    = document.getElementById('swal-ad-search');
+                    const out    = document.getElementById('swal-ad-results');
+                    const picked = document.getElementById('swal-ad-picked');
+                    const roleRadios = document.getElementsByName('swal-role');
+                    const deptBlock  = document.getElementById('swal-dept-block');
+
+                    function toggleDeptBlock() {
+                        const role = Array.from(roleRadios).find(r => r.checked)?.value;
+                        deptBlock.style.display = role === 'Drafter' ? '' : 'none';
+                    }
+                    Array.from(roleRadios).forEach(r =>
+                        r.addEventListener('change', toggleDeptBlock));
+                    toggleDeptBlock();
+
+                    const doSearch = debounce(async () => {
+                        const q = inp.value.trim();
+                        if (q.length < 2) { out.innerHTML = ''; return; }
+                        out.innerHTML = '<div class="swal-ad-loading">กำลังค้นหา…</div>';
+                        try {
+                            const res = await fetch(
+                                '/Settings/Users/SearchAd?q=' + encodeURIComponent(q));
+                            const list = await res.json();
+                            if (list.length === 0) {
+                                out.innerHTML = '<div class="swal-ad-empty">ไม่พบ user ใน AD</div>';
+                                return;
+                            }
+                            out.innerHTML = list.map(c => `
+                                <div class="swal-ad-row" data-sam="${esc(c.samAccountName)}"
+                                     data-name="${esc(c.displayName)}" data-email="${esc(c.email ?? '')}">
+                                    <div class="swal-ad-row-name">${esc(c.displayName)}</div>
+                                    <div class="swal-ad-row-meta">
+                                        <code>${esc(c.samAccountName)}</code>
+                                        ${c.email ? '· ' + esc(c.email) : ''}
+                                    </div>
+                                </div>`).join('');
+                            out.querySelectorAll('.swal-ad-row').forEach(el =>
+                                el.addEventListener('click', () => {
+                                    selectedCandidate = {
+                                        samAccountName: el.dataset.sam,
+                                        displayName:    el.dataset.name,
+                                        email:          el.dataset.email,
+                                    };
+                                    picked.hidden = false;
+                                    picked.innerHTML = `
+                                        <i class="fa-solid fa-circle-check" style="color:#16a34a"></i>
+                                        <b>${esc(selectedCandidate.displayName)}</b>
+                                        <code style="margin-left:8px">${esc(selectedCandidate.samAccountName)}</code>
+                                        ${selectedCandidate.email
+                                            ? '<span style="color:#6b7280;margin-left:8px">' +
+                                                esc(selectedCandidate.email) + '</span>'
+                                            : ''}`;
+                                    out.innerHTML = '';
+                                    inp.value = selectedCandidate.displayName;
+                                }));
+                        } catch {
+                            out.innerHTML = '<div class="swal-ad-empty">ค้นหา AD ไม่สำเร็จ</div>';
+                        }
+                    }, 300);
+                    inp.addEventListener('input', () => {
+                        selectedCandidate = null;
+                        picked.hidden = true;
+                        doSearch();
+                    });
+                },
+                preConfirm: () => {
+                    if (!selectedCandidate) {
+                        Swal.showValidationMessage('กรุณาเลือก user จาก AD ก่อน');
+                        return false;
+                    }
+                    const role = Array.from(document.getElementsByName('swal-role'))
+                        .find(r => r.checked)?.value ?? 'Drafter';
+                    const mapIds = role === 'Drafter'
+                        ? Array.from(document.getElementById('swal-dept-multi').selectedOptions)
+                            .map(o => parseInt(o.value, 10))
+                        : [];
+                    return {
+                        userId:   selectedCandidate.samAccountName,
+                        userName: selectedCandidate.displayName,
+                        email:    selectedCandidate.email,
+                        role,
+                        mapIds,
+                    };
+                },
+            });
+
+            if (!result.value) return;
+            try {
+                await postForm('/Settings/Users/Add', result.value);
+                await showSuccess(`เพิ่ม user "${result.value.userId}" เรียบร้อยแล้ว`);
+                location.reload();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        const btnAddUser = document.getElementById('btnAddUser');
+        if (btnAddUser) btnAddUser.addEventListener('click', openAddUserWizard);
+    })();
+    </script>
+    <style>
+        .swal-ad-results { margin-top:6px;max-height:180px;overflow-y:auto;
+                           border:1px solid #e5e7eb;border-radius:6px; }
+        .swal-ad-results:empty { border:none; }
+        .swal-ad-row { padding:8px 12px;cursor:pointer;border-bottom:1px solid #f1f5f9; }
+        .swal-ad-row:last-child { border-bottom:none; }
+        .swal-ad-row:hover { background:#f8fafc; }
+        .swal-ad-row-name { font-weight:600;font-size:.9rem;color:#1e293b; }
+        .swal-ad-row-meta { font-size:.78rem;color:#64748b;margin-top:2px; }
+        .swal-ad-loading,.swal-ad-empty {
+            padding:10px 12px;color:#94a3b8;font-size:.85rem;text-align:center; }
+        .swal-ad-picked {
+            margin-top:8px;padding:10px 12px;background:#f0fdf4;
+            border:1px solid #bbf7d0;border-radius:6px;font-size:.88rem; }
+        .swal-role-opt {
+            flex:1;display:flex;align-items:center;gap:6px;padding:8px 12px;
+            border:1px solid #e5e7eb;border-radius:6px;cursor:pointer;font-size:.85rem; }
+        .swal-role-opt:hover { background:#f8fafc; }
+    </style>
+}

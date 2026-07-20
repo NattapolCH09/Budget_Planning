@@ -1,0 +1,239 @@
+@* ============================================================
+   _Layout.cshtml — Budget Tips Master Layout
+   วิธีใช้งาน: ไฟล์นี้เป็น layout หลักที่ include CSS, Sidebar, Navbar
+
+   lang="en-GB" — chosen so every <input type="date"> renders as
+   dd/mm/yyyy across Chromium / Firefox / Safari without per-input
+   overrides. Server culture is already en-GB (Program.cs task #30),
+   so this aligns the page locale with how DateTime values are
+   formatted on the server. Body content is still Thai — the lang
+   attribute only steers locale-aware browser behaviour (date picker
+   format, default number grouping, spell-check), not font selection.
+   ============================================================ *@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] — ระบบจัดการงบประมาณ</title>
+
+    @* {{!-- ── App icon ── --}} *@
+    <link rel="icon" type="image/x-icon" href="~/favicon.ico" asp-append-version="true" />
+    <link rel="icon" type="image/png" href="~/images/logo.png" asp-append-version="true" />
+    <link rel="apple-touch-icon" href="~/images/logo.png" asp-append-version="true" />
+
+    @* {{!-- ── Google Fonts ── --}} *@
+    @* Inter (Latin) + Noto Sans Thai for clean, high-legibility body text
+       optimised for 40+ users. IBM Plex Sans Thai / Mono kept loaded for any
+       page that still references them explicitly. *@
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+    @* {{!-- ── Material Symbols (form icons) ── --}} *@
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+
+    @* {{!-- ── Font Awesome (sidebar/navbar icons) ── --}} *@
+    <link rel="stylesheet" href="~/Content/plugins/fontawesome-free/css/all.min.css" asp-append-version="true" />
+
+    @* ─────────────────────────────────────────────────────────────────────────
+       PathBase + fiscal-calendar bootstrap. MUST run before any other <script>
+       on the page so JS can:
+         - call `window.apiUrl(path)` and get the correct prefix in Dev (`/`)
+           and UAT (`/accCP2/`),
+         - read the configured FY defaults via `window.btConfig` instead of
+           computing them from `new Date().getFullYear()`.
+       Server-rendered from FiscalCalendarOptions so a config edit + restart
+       propagates to every page.
+       ───────────────────────────────────────────────────────────────────────── *@
+    @inject Microsoft.Extensions.Options.IOptions<Budget.Tips.Application.Common.FiscalCalendarOptions> FiscalCalendarOptionsAccessor
+    <script>
+        (function () {
+            window.appBase = '@Url.Content("~/")';
+            window.apiUrl  = function (path) {
+                return window.appBase + String(path).replace(/^\/+/, '');
+            };
+            window.btConfig = {
+                defaultFiscalYear:    @FiscalCalendarOptionsAccessor.Value.DefaultFiscalYear,
+                // ResolveAvailableYears() guards against ConfigurationBinder's
+                // int[] append behaviour. See FiscalCalendarOptions class note.
+                availableFiscalYears: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(FiscalCalendarOptionsAccessor.Value.ResolveAvailableYears())),
+                // Filing year = year the request is filed (FY - 1).
+                filingYearFor: function (fy) { return (fy | 0) - 1; },
+            };
+        })();
+    </script>
+
+    <link rel="stylesheet" href="~/lib/flatpickr/flatpickr.min.css" asp-append-version="true" />
+
+    @* {{!-- ── CSS Files (โหลดตามลำดับ) ── --}} *@
+    <link rel="stylesheet" href="~/css/components/global/theme.css" />
+    <link rel="stylesheet" href="~/css/components/sidebar/sidebar.css" />
+    <link rel="stylesheet" href="~/css/components/navbar/navbar.css" />
+    <link rel="stylesheet" href="~/css/components/table/table.css" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/site.css" />
+
+    @* Page-specific styles *@
+    @await RenderSectionAsync("Styles", required: false)
+</head>
+<body>
+
+    @* {{!-- ── Layout Shell Grid ── --}} *@
+    <div class="shell" id="shell">
+
+        @* {{!-- Sidebar ViewComponent --}} *@
+        @await Component.InvokeAsync("Sidebar")
+
+        @* {{!-- Navbar ViewComponent --}} *@
+        @await Component.InvokeAsync("Navbar")
+
+        @* {{!-- Main Content --}} *@
+        <main class="main" id="mainArea">
+            @RenderBody()
+        </main>
+
+    </div>
+
+    @* ──────────────────────────────────────────────────────────────────────
+       Full-page loading overlay. Sits above everything (sidebar, navbar,
+       main) so the user cannot click any button while data is still
+       fetching. Pages that need this call window.btShowPageLoading(msg)
+       at the start of their data-load sequence and window.btHidePageLoading()
+       when done. The helpers are reference-counted so nested calls (e.g.
+       DOMContentLoaded → _loadAndPopulateGrid → loadProjects) all unwind
+       cleanly — the overlay only disappears once the outermost hide fires.
+       Hidden by default; show/hide is class-driven so there's no flash of
+       blank content for pages that never opt in.
+       ────────────────────────────────────────────────────────────────────── *@
+    <div class="bt-page-loading" id="btPageLoading" role="alert" aria-live="polite" aria-hidden="true">
+        <div class="bt-page-loading-box">
+            <div class="bt-page-loading-spinner" aria-hidden="true"></div>
+            <div class="bt-page-loading-text" id="btPageLoadingText">กำลังโหลดข้อมูล...</div>
+        </div>
+    </div>
+
+
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    <script src="~/js/sortable-table.js" asp-append-version="true"></script>
+    <script src="~/lib/flatpickr/flatpickr.min.js" asp-append-version="true"></script>
+    <script src="~/js/date-era.js" asp-append-version="true"></script>
+
+    @* ──────────────────────────────────────────────────────────────────────
+       Global dd/mm/yyyy date-picker init.
+       Chrome on Windows ignores <html lang> + per-input lang attributes for
+       <input type="date">; it always uses the OS regional setting. So
+       lang="en-GB" alone wasn't enough — every page still showed mm/dd/yyyy
+       on Thai-Windows machines.
+       Fix: flatpickr (already bundled in /lib/flatpickr/) replaces the
+       native picker on every <input type="date"> with:
+         - dateFormat: 'Y-m-d'   → underlying value stays ISO for JS / server
+         - altInput: true        → visible companion input
+         - altFormat: 'd/m/Y'    → user sees DD/MM/YYYY everywhere
+         - allowInput: true      → user can type the date as well as pick it
+       min / max attributes already on the input (e.g. 2027-01-01 →
+       2029-12-31 on brain/asset modals) are read automatically.
+       Inline onchange="…" handlers continue to fire because flatpickr
+       triggers a native 'change' event on the source input when the
+       value is updated. The original input keeps its ID so any
+       document.getElementById('brainAddStart').value still returns ISO.
+       ────────────────────────────────────────────────────────────────────── *@
+    <script>
+        // btInitDateInputs — converts every <input type="date"> inside `scope` to a
+        // flatpickr that DISPLAYS dd/mm/yyyy (altInput) while keeping ISO Y-m-d as value.
+        // Calling it on a scope that already contains initialised inputs is safe (el._flatpickr guard).
+        // wizard.js calls this after btRenderSubRows writes fresh modal inputs to the DOM.
+        window.btInitDateInputs = function (scope) {
+            if (typeof flatpickr === 'undefined') return;
+            var root = scope || document;
+            root.querySelectorAll('input[type="date"]').forEach(function (el) {
+                if (el._flatpickr) return;   // never double-init
+                flatpickr(el, {
+                    dateFormat: 'Y-m-d',
+                    altInput:   true,
+                    altFormat:  'd/m/Y',
+                    allowInput: true,
+                    onReady: function (_, __, fp) {
+                        if (!fp.altInput) return;
+
+                        // 1. Placeholder
+                        fp.altInput.placeholder = 'dd/mm/yyyy';
+
+                        // 2. Disabled source → disabled altInput (Forecast locked rows).
+                        if (fp.input.disabled) fp.altInput.disabled = true;
+
+                        // 3. Auto-slash as the user types — strip non-digits, rebuild dd/mm/yyyy.
+                        //    Paste fires the same 'input' event so it works identically to typing.
+                        //    Skip flatpickr's own programmatic writes (they don't fire 'input').
+                        fp.altInput.addEventListener('input', function (ev) {
+                            if (ev.inputType === undefined && !ev.isTrusted) return;
+                            const digits = (this.value || '').replace(/\D/g, '').slice(0, 8);
+                            let out = digits.slice(0, 2);
+                            if (digits.length >= 3) out += '/' + digits.slice(2, 4);
+                            if (digits.length >= 5) out += '/' + digits.slice(4, 8);
+                            if (out !== this.value) this.value = out;
+                        });
+                    },
+                });
+            });
+        };
+        document.addEventListener('DOMContentLoaded', function () { window.btInitDateInputs(document); });
+    </script>
+
+    @* ──────────────────────────────────────────────────────────────────────
+       Negative-value coloring — shared by detail.js and wizard.js so every
+       budget table (Detail summary/brain/asset, Create/Edit OPEX grid + brain
+       panel + asset panel) colors negative Budget/Actual/Forecast/Remaining
+       cells the same way. Display-only: toggles a CSS class, never touches
+       the underlying value. Re-run this after anything that repaints a
+       table's cell text (filtering, recalculating, expanding a row).
+       ────────────────────────────────────────────────────────────────────── *@
+    <script>
+        window.btColorizeNegatives = function (root) {
+            if (!root) return;
+            root.querySelectorAll('td, th, span').forEach(function (el) {
+                if (el.querySelector('input, select, table')) return;      // skip containers/editable
+                var txt = (el.textContent || '').trim();
+                var isNeg = /^-[\d,]+(\.\d+)?$/.test(txt);                  // whole text is a negative number
+                el.classList.toggle('bt-neg-val', isNeg);
+            });
+        };
+    </script>
+
+    @* ──────────────────────────────────────────────────────────────────────
+       Page loading overlay helpers — reference-counted so nested show/hide
+       pairs (DOMContentLoaded → fetch → cascading fetch) all close cleanly.
+       The overlay only goes away when the LAST hide fires (count back to 0).
+       Pages that never call these never see the overlay.
+       ────────────────────────────────────────────────────────────────────── *@
+    <script>
+        (function () {
+            let _count = 0;
+            const root = function () { return document.getElementById('btPageLoading'); };
+            const txt  = function () { return document.getElementById('btPageLoadingText'); };
+
+            window.btShowPageLoading = function (msg) {
+                _count++;
+                const el = root();
+                if (!el) return;
+                if (msg && txt()) txt().textContent = msg;
+                else if (txt() && _count === 1) txt().textContent = 'กำลังโหลดข้อมูล...';
+                el.classList.add('show');
+                el.setAttribute('aria-hidden', 'false');
+            };
+            window.btHidePageLoading = function () {
+                _count = Math.max(0, _count - 1);
+                if (_count > 0) return;
+                const el = root();
+                if (!el) return;
+                el.classList.remove('show');
+                el.setAttribute('aria-hidden', 'true');
+            };
+        })();
+    </script>
+
+    @* Page-specific scripts *@
+    @await RenderSectionAsync("Scripts", required: false)
+
+</body>
+</html>

@@ -1,0 +1,972 @@
+using Budget.Tips.Application.Abstractions;
+using Budget.Tips.Application.Commands.Budget;
+using Budget.Tips.Application.Exceptions;
+using Budget.Tips.Application.Models.Mail;
+using Budget.Tips.Application.ViewModels.Budget;
+using Budget.Tips.Domain.Entities.Budget;
+using Budget.Tips.Domain.Helpers;
+using Budget.Tips.Domain.ValueObjects.Budget;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Oracle.ManagedDataAccess.Client;
+using System.Text.Json;
+
+namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
+
+public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
+{
+    private readonly string _connStr;
+    private readonly ILogger<OracleBudgetRequestRepository> _logger;
+
+    public OracleBudgetRequestRepository(IConfiguration cfg,
+        ILogger<OracleBudgetRequestRepository> logger)
+    {
+        _connStr = cfg["ConnectionStrings:Oracle"]!;
+        _logger  = logger;
+    }
+
+    // ── GetAsync ─────────────────────────────────────────────────────────────
+    public async Task<IReadOnlyList<BudgetRequest>> GetAsync(
+        BudgetRequestType? type, int? year, string? keyword,
+        long? departmentMapId, CancellationToken ct)
+    {
+        var where = new List<string>();
+        if (type.HasValue)            where.Add("r.BUDGET_TYPE = :btype");
+        if (year.HasValue)            where.Add("r.FISCAL_YEAR = :year");
+        if (departmentMapId.HasValue) where.Add("r.MAP_ID = :mapId");
+        if (!string.IsNullOrWhiteSpace(keyword))
+            where.Add("(UPPER(d.MAP_NAME) LIKE :kw OR UPPER(r.STATUS) LIKE :kw)");
+
+        var sql = $@"
+            SELECT r.REQUEST_ID, r.MAP_ID, d.MAP_NAME, r.FISCAL_YEAR,
+                   r.BUDGET_TYPE, r.PROJECT_CODE, r.STATUS, r.NOTES,
+                   r.TOTAL_BUDGET, r.TOTAL_FORECAST,
+                   r.CREATED_BY, r.CREATED_AT, r.REVISION_COUNT,
+                   r.REQUEST_CODE
+            FROM   BUDGET_SMARTREP_BUDGET_REQUEST r
+            JOIN   BUDGET_SMARTREP_DEPT_MAP d ON d.MAP_ID = r.MAP_ID
+            {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")}
+            ORDER  BY r.CREATED_AT DESC";
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var cmd = new OracleCommand(sql, con);
+        cmd.BindByName = true;
+
+        if (type.HasValue)
+            cmd.Parameters.Add(":btype", OracleDbType.Varchar2).Value =
+                type.Value == BudgetRequestType.BAU ? "BAU" : "Project";
+        if (year.HasValue)
+            cmd.Parameters.Add(":year", OracleDbType.Int32).Value = year.Value;
+        if (departmentMapId.HasValue)
+            cmd.Parameters.Add(":mapId", OracleDbType.Int64).Value = departmentMapId.Value;
+        if (!string.IsNullOrWhiteSpace(keyword))
+            cmd.Parameters.Add(":kw", OracleDbType.Varchar2).Value =
+                "%" + keyword.Trim().ToUpper() + "%";
+
+        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<BudgetRequest>();
+        while (await rdr.ReadAsync(ct))
+        {
+            var requestId = rdr.GetInt64(0);
+            list.Add(new BudgetRequest
+            {
+                Id              = BudgetIdEncoder.ToGuid(requestId),
+                DepartmentMapId = rdr.GetInt64(1),
+                Center          = rdr.IsDBNull(2)  ? null : rdr.GetString(2),
+                FiscalYear      = rdr.GetInt32(3),
+                Type            = rdr.GetString(4) == "BAU"
+                                  ? BudgetRequestType.BAU
+                                  : BudgetRequestType.Project,
+                ProjectCode     = rdr.IsDBNull(5)  ? null : rdr.GetString(5),
+                Status          = BudgetRequestStatusOracle.FromDbString(rdr.GetString(6)),
+                StatusNote      = rdr.IsDBNull(7)  ? null : rdr.GetString(7),
+                TotalBudget     = rdr.IsDBNull(8)  ? null : rdr.GetDecimal(8),
+                CreatedBy       = rdr.GetString(10),
+                CreatedAt       = rdr.GetDateTime(11),
+                RevisionCount   = rdr.GetInt32(12),
+                RequestCode     = rdr.IsDBNull(13) ? null : rdr.GetString(13),
+            });
+        }
+        return list;
+    }
+
+    // ── GetForOverviewAsync ──────────────────────────────────────────────────
+    public async Task<IReadOnlyList<BudgetRequestOverviewRow>> GetForOverviewAsync(
+        IReadOnlyList<long>? mapIds, int fiscalYear, CancellationToken ct)
+    {
+        var hasScope = mapIds is { Count: > 0 };
+        var inClause = hasScope
+            ? " AND MAP_ID IN (" + string.Join(", ", mapIds!.Select((_, i) => ":m" + i)) + ")"
+            : "";
+
+        var sql = $@"
+            SELECT REQUEST_ID, MAP_ID, FISCAL_YEAR, BUDGET_TYPE, PROJECT_CODE,
+                   STATUS, REQUEST_CODE, TOTAL_BUDGET
+            FROM   BUDGET_SMARTREP_BUDGET_REQUEST
+            WHERE  FISCAL_YEAR = :fy
+              AND  STATUS <> 'Cancelled'{inClause}";
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var cmd = new OracleCommand(sql, con);
+        cmd.BindByName = true;
+        cmd.Parameters.Add(":fy", OracleDbType.Int32).Value = fiscalYear;
+        if (hasScope)
+            for (int i = 0; i < mapIds!.Count; i++)
+                cmd.Parameters.Add(":m" + i, OracleDbType.Int64).Value = mapIds[i];
+
+        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<BudgetRequestOverviewRow>();
+        while (await rdr.ReadAsync(ct))
+        {
+            var requestId = rdr.GetInt64(0);
+            list.Add(new BudgetRequestOverviewRow(
+                Id:          BudgetIdEncoder.ToGuid(requestId),
+                MapId:       rdr.GetInt64(1),
+                FiscalYear:  rdr.GetInt32(2),
+                BudgetType:  rdr.GetString(3),
+                ProjectCode: rdr.IsDBNull(4) ? null : rdr.GetString(4).Trim(),
+                Status:      rdr.GetString(5),
+                RequestCode: rdr.IsDBNull(6) ? null : rdr.GetString(6),
+                TotalBudget: rdr.IsDBNull(7) ? (decimal?)null : rdr.GetDecimal(7)));
+        }
+        return list;
+    }
+
+    // ── CreateAsync ──────────────────────────────────────────────────────────
+    public async Task<long> CreateAsync(
+        SaveBudgetRequestCommand cmd, CancellationToken ct)
+    {
+        var nonZeroLines = cmd.Lines.Where(l => l.ForecastAmount != 0).ToList();
+
+        // DEPT_CODE is needed for the detail lines AND for the REQUEST_CODE, so resolve
+        // it ALWAYS now — even a header-only empty Draft still gets a code.
+        var deptCode = await ResolveDeptCodeAsync(cmd.MapId, cmd.FiscalYear, ct);
+        if (string.IsNullOrEmpty(deptCode))
+            throw new InvalidOperationException(
+                $"Cannot resolve DEPT_CODE for MAP_ID={cmd.MapId}, year={cmd.FiscalYear}.");
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var trx = con.BeginTransaction();
+
+        try
+        {
+            // 0. Duplicate guard — must run inside the transaction so the check and the
+            //    subsequent INSERT are atomic (closes the race window between API-level
+            //    CheckBudgetExistsQuery and CreateAsync). STATUS NOT IN ('Cancelled')
+            //    mirrors CheckExistsAsync exactly.
+            const string dupCheckSql = @"
+                SELECT REQUEST_ID, STATUS
+                FROM   BUDGET_SMARTREP_BUDGET_REQUEST
+                WHERE  MAP_ID      = :mapId
+                  AND  FISCAL_YEAR = :fy
+                  AND  BUDGET_TYPE = :btype
+                  AND  STATUS      NOT IN ('Cancelled')
+                  AND  ((:projCode IS NULL AND PROJECT_CODE IS NULL)
+                        OR PROJECT_CODE = :projCode)
+                  AND  ROWNUM      = 1";
+
+            using (var dupCmd = new OracleCommand(dupCheckSql, con))
+            {
+                dupCmd.Transaction = trx;
+                dupCmd.BindByName  = true;
+                dupCmd.Parameters.Add(":mapId",    OracleDbType.Int64).Value    = cmd.MapId;
+                dupCmd.Parameters.Add(":fy",       OracleDbType.Int32).Value    = cmd.FiscalYear;
+                dupCmd.Parameters.Add(":btype",    OracleDbType.Varchar2).Value = cmd.BudgetType;
+                dupCmd.Parameters.Add(":projCode", OracleDbType.Varchar2).Value =
+                    string.IsNullOrEmpty(cmd.ProjectCode) ? (object)DBNull.Value : cmd.ProjectCode;
+
+                using var dupRdr = await dupCmd.ExecuteReaderAsync(ct);
+                if (await dupRdr.ReadAsync(ct))
+                {
+                    var existingId     = dupRdr.GetInt64(0);
+                    var existingStatus = dupRdr.GetString(1);
+                    trx.Rollback();
+                    throw new DuplicateRequestException(
+                        existingId,
+                        BudgetIdEncoder.ToGuid(existingId).ToString(),
+                        existingStatus,
+                        cmd.BudgetType);
+                }
+            }
+
+            // 1. Get next REQUEST_ID from sequence
+            long requestId;
+            using (var seqCmd = new OracleCommand(
+                "SELECT SEQ_BT_REQUEST.NEXTVAL FROM DUAL", con))
+            {
+                seqCmd.Transaction = trx;
+                requestId = Convert.ToInt64(await seqCmd.ExecuteScalarAsync(ct));
+            }
+
+            // 2. Generate REQUEST_CODE = {DEPT}-{FY}-{PROJECT}-{NNNN} (NNNN runs per
+            //    DEPT_CODE/FY/PROJECT, 4 digits) and INSERT the header. Retry on a rare
+            //    ORA-00001 from UX_BSREP_REQUEST_CODE (concurrent same-slot create).
+            var projForCode = string.IsNullOrEmpty(cmd.ProjectCode) ? "BAU" : cmd.ProjectCode;
+            var baseCode    = $"{deptCode}-{cmd.FiscalYear}-{projForCode}";
+
+            const string nextSeqSql = @"
+                SELECT NVL(MAX(TO_NUMBER(SUBSTR(REQUEST_CODE, -4))), 0) + 1
+                FROM   BUDGET_SMARTREP_BUDGET_REQUEST
+                WHERE  REQUEST_CODE LIKE :base || '-%'
+                  AND  REGEXP_LIKE(REQUEST_CODE, '-[0-9]{4}$')";
+
+            int seq;
+            using (var sCmd = new OracleCommand(nextSeqSql, con))
+            {
+                sCmd.Transaction = trx;
+                sCmd.BindByName  = true;
+                sCmd.Parameters.Add(":base", OracleDbType.Varchar2).Value = baseCode;
+                seq = Convert.ToInt32(await sCmd.ExecuteScalarAsync(ct));
+            }
+
+            const string insertHeader = @"
+                INSERT INTO BUDGET_SMARTREP_BUDGET_REQUEST
+                    (REQUEST_ID, REQUEST_CODE, MAP_ID, FISCAL_YEAR, BUDGET_TYPE, PROJECT_CODE,
+                     STATUS, NOTES, TOTAL_BUDGET, TOTAL_FORECAST,
+                     CREATED_BY, CREATED_AT, REVISION_COUNT,
+                     SUBMITTED_BY, SUBMITTED_AT)
+                VALUES
+                    (:rid, :code, :mapId, :fy, :btype, :projCode,
+                     :status, :notes, :totB, :totF,
+                     :createdBy, SYSDATE, 0,
+                     CASE WHEN :status = 'Pending' THEN :createdBy END,
+                     CASE WHEN :status = 'Pending' THEN SYSDATE   END)";
+
+            for (int attempt = 0; ; attempt++)
+            {
+                var requestCode = $"{baseCode}-{seq:D4}";
+                try
+                {
+                    using var hCmd = new OracleCommand(insertHeader, con);
+                    hCmd.Transaction = trx;
+                    hCmd.BindByName  = true;
+                    hCmd.Parameters.Add(":rid",       OracleDbType.Int64).Value    = requestId;
+                    hCmd.Parameters.Add(":code",      OracleDbType.Varchar2).Value = requestCode;
+                    hCmd.Parameters.Add(":mapId",     OracleDbType.Int64).Value    = cmd.MapId;
+                    hCmd.Parameters.Add(":fy",        OracleDbType.Int32).Value    = cmd.FiscalYear;
+                    hCmd.Parameters.Add(":btype",     OracleDbType.Varchar2).Value = cmd.BudgetType;
+                    hCmd.Parameters.Add(":projCode",  OracleDbType.Varchar2).Value =
+                        (object?)cmd.ProjectCode ?? DBNull.Value;
+                    hCmd.Parameters.Add(":status",    OracleDbType.Varchar2).Value = cmd.Status;
+                    hCmd.Parameters.Add(":notes",     OracleDbType.Varchar2).Value =
+                        (object?)cmd.Notes ?? DBNull.Value;
+                    hCmd.Parameters.Add(":totB",      OracleDbType.Decimal).Value  = cmd.TotalBudget;
+                    hCmd.Parameters.Add(":totF",      OracleDbType.Decimal).Value  = cmd.TotalForecast;
+                    hCmd.Parameters.Add(":createdBy", OracleDbType.Varchar2).Value = cmd.CreatedBy;
+                    await hCmd.ExecuteNonQueryAsync(ct);
+                    break;
+                }
+                catch (OracleException ox) when (ox.Number == 1 && attempt < 5)
+                {
+                    // ORA-00001: REQUEST_CODE collided with a concurrent create — bump + retry.
+                    seq++;
+                }
+            }
+
+            // 3. Bulk INSERT detail lines (zero-amount lines already excluded)
+            const string insertLine = @"
+                INSERT INTO BUDGET_SMARTREP_REQUEST_DETAIL
+                    (REQUEST_ID, DEPARTMENT_CODE, PROJECT_CODE, ACCOUNT_CODE,
+                     PERIOD_YEAR, PERIOD_MONTH, FORECAST_TYPE, FORECAST_AMOUNT, ITEM_NAME, CONTRACT_TYPE, ITEM_SEQ, ITEM_QTY, ITEM_DURATION_Y, ITEM_GO_LIVE_DATE)
+                VALUES
+                    (:rid, :deptCode, :projCode, :accCode,
+                     :py, :pm, :ft, :amt, :iname, :ctype, :iseq, :iqty, :idury, :igolive)";
+
+            foreach (var line in nonZeroLines)
+            {
+                using var dCmd = new OracleCommand(insertLine, con);
+                dCmd.Transaction = trx;
+                dCmd.BindByName  = true;
+                dCmd.Parameters.Add(":rid",      OracleDbType.Int64).Value    = requestId;
+                dCmd.Parameters.Add(":deptCode", OracleDbType.Varchar2).Value = deptCode!;
+                dCmd.Parameters.Add(":projCode", OracleDbType.Varchar2).Value =
+                    string.IsNullOrEmpty(cmd.ProjectCode) ? "BAU" : cmd.ProjectCode;
+                dCmd.Parameters.Add(":accCode",  OracleDbType.Varchar2).Value = line.AccountCode;
+                dCmd.Parameters.Add(":py",       OracleDbType.Int32).Value    = cmd.FiscalYear - 1 + line.ForecastType;  // P2: actual calendar year = FY-1 + FORECAST_TYPE
+                dCmd.Parameters.Add(":pm",       OracleDbType.Int32).Value    = line.PeriodMonth;
+                dCmd.Parameters.Add(":ft",       OracleDbType.Int32).Value    = line.ForecastType;
+                dCmd.Parameters.Add(":amt",      OracleDbType.Decimal).Value  = line.ForecastAmount;
+                dCmd.Parameters.Add(":iname",    OracleDbType.Varchar2).Value =
+                    string.IsNullOrWhiteSpace(line.ItemName) ? (object)DBNull.Value : line.ItemName;
+                dCmd.Parameters.Add(":ctype",    OracleDbType.Varchar2).Value =
+                    string.IsNullOrWhiteSpace(line.ContractType) ? (object)DBNull.Value : line.ContractType;
+                dCmd.Parameters.Add(":iseq",     OracleDbType.Int32).Value    = line.ItemSeq;
+                // qty=0 / qty=null → DBNull → legacy-compatible NULL (read back as 1 via NVL)
+                dCmd.Parameters.Add(":iqty",     OracleDbType.Decimal).Value  =
+                    line.Qty > 0 ? (object)line.Qty : DBNull.Value;
+                // durationY: null for brain/OPEX/legacy rows
+                dCmd.Parameters.Add(":idury",    OracleDbType.Decimal).Value  =
+                    line.DurationY.HasValue && line.DurationY.Value > 0 ? (object)line.DurationY.Value : DBNull.Value;
+                dCmd.Parameters.Add(":igolive",  OracleDbType.Date).Value     =
+                    line.GoLiveDate.HasValue ? (object)line.GoLiveDate.Value : DBNull.Value;
+                await dCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // 4. Record initial history (null → Draft/Pending)
+            await InsertHistoryAsync(con, trx, requestId, null, cmd.Status, cmd.CreatedBy, null, ct);
+
+            trx.Commit();
+            _logger.LogInformation(
+                "Budget request {RequestId} created by {CreatedBy} (MAP_ID={MapId}, FY={FY}, Lines={Lines})",
+                requestId, cmd.CreatedBy, cmd.MapId, cmd.FiscalYear, nonZeroLines.Count);
+            return requestId;
+        }
+        catch (Exception ex)
+        {
+            trx.Rollback();
+            _logger.LogError(ex, "Failed to create budget request for MAP_ID={MapId}", cmd.MapId);
+            throw;
+        }
+    }
+
+    // ── UpdateStatusAsync ────────────────────────────────────────────────────
+    public async Task<bool> UpdateStatusAsync(
+        long requestId, string status, string modifiedBy, CancellationToken ct)
+    {
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+
+        // Get current status to record FROM_STATUS
+        string? fromStatus = null;
+        using (var qCmd = new OracleCommand(
+            "SELECT STATUS FROM BUDGET_SMARTREP_BUDGET_REQUEST WHERE REQUEST_ID = :rid", con))
+        {
+            qCmd.BindByName = true;
+            qCmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+            var result = await qCmd.ExecuteScalarAsync(ct);
+            fromStatus = result is DBNull || result is null ? null : result.ToString();
+        }
+
+        using var trx = con.BeginTransaction();
+        try
+        {
+            var isPending = status == "Pending";
+            var sql = isPending
+                ? @"UPDATE BUDGET_SMARTREP_BUDGET_REQUEST
+                    SET    STATUS = :status, SUBMITTED_BY = :by, SUBMITTED_AT = SYSDATE,
+                           LAST_MODIFIED_BY = :by, LAST_MODIFIED_AT = SYSDATE,
+                           REVISION_COUNT = REVISION_COUNT + 1
+                    WHERE  REQUEST_ID = :rid"
+                : @"UPDATE BUDGET_SMARTREP_BUDGET_REQUEST
+                    SET    STATUS = :status,
+                           LAST_MODIFIED_BY = :by, LAST_MODIFIED_AT = SYSDATE,
+                           REVISION_COUNT = REVISION_COUNT + 1
+                    WHERE  REQUEST_ID = :rid";
+
+            int rows;
+            using (var uCmd = new OracleCommand(sql, con))
+            {
+                uCmd.Transaction = trx;
+                uCmd.BindByName  = true;
+                uCmd.Parameters.Add(":status", OracleDbType.Varchar2).Value = status;
+                uCmd.Parameters.Add(":by",     OracleDbType.Varchar2).Value = modifiedBy;
+                uCmd.Parameters.Add(":rid",    OracleDbType.Int64).Value    = requestId;
+                rows = await uCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            if (rows > 0)
+                await InsertHistoryAsync(con, trx, requestId, fromStatus, status, modifiedBy, null, ct);
+
+            trx.Commit();
+            return rows > 0;
+        }
+        catch (Exception ex)
+        {
+            trx.Rollback();
+            _logger.LogError(ex, "Failed to update status for request {RequestId}", requestId);
+            throw;
+        }
+    }
+
+    // ── SendForApprovalAsync ─────────────────────────────────────────────────
+    public async Task<bool> SendForApprovalAsync(Guid id, CancellationToken ct)
+    {
+        _logger.LogWarning("SendForApprovalAsync called with Guid — not yet mapped to Oracle REQUEST_ID.");
+        return await Task.FromResult(false);
+    }
+
+    // ── CheckExistsAsync ─────────────────────────────────────────────────────
+    public async Task<BudgetExistenceVm> CheckExistsAsync(
+        long mapId, int fiscalYear, string budgetType, string? projectCode,
+        CancellationToken ct)
+    {
+        // Only Cancelled allows creating a new request — block on everything else.
+        const string sql = @"
+            SELECT REQUEST_ID, STATUS, REQUEST_CODE
+            FROM (
+                SELECT REQUEST_ID, STATUS, REQUEST_CODE
+                FROM   BUDGET_SMARTREP_BUDGET_REQUEST
+                WHERE  MAP_ID      = :mapId
+                  AND  FISCAL_YEAR = :fy
+                  AND  BUDGET_TYPE = :btype
+                  AND  STATUS      NOT IN ('Cancelled')
+                  AND  ((:projCode IS NULL AND PROJECT_CODE IS NULL)
+                        OR PROJECT_CODE = :projCode)
+                ORDER  BY CREATED_AT DESC
+            )
+            WHERE ROWNUM = 1";
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var cmd = new OracleCommand(sql, con);
+        cmd.BindByName = true;
+        cmd.Parameters.Add(":mapId",    OracleDbType.Int64).Value    = mapId;
+        cmd.Parameters.Add(":fy",       OracleDbType.Int32).Value    = fiscalYear;
+        cmd.Parameters.Add(":btype",    OracleDbType.Varchar2).Value = budgetType;
+        cmd.Parameters.Add(":projCode", OracleDbType.Varchar2).Value =
+            string.IsNullOrEmpty(projectCode) ? (object)DBNull.Value : projectCode;
+
+        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        if (!await rdr.ReadAsync(ct))
+            return new BudgetExistenceVm { Found = false };
+
+        var requestId = rdr.GetInt64(0);
+        var status    = rdr.GetString(1);
+        return new BudgetExistenceVm
+        {
+            Found       = true,
+            RequestId   = requestId,
+            RequestGuid = BudgetIdEncoder.ToGuid(requestId).ToString(),
+            RequestCode = rdr.IsDBNull(2) ? null : rdr.GetString(2),
+            Status      = status,
+        };
+    }
+
+    // ── GetRequestIdByCodeAsync ───────────────────────────────────────────────
+    public async Task<long?> GetRequestIdByCodeAsync(string requestCode, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(requestCode)) return null;
+
+        const string sql = @"
+            SELECT REQUEST_ID
+            FROM   BUDGET_SMARTREP_BUDGET_REQUEST
+            WHERE  REQUEST_CODE = :code";
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var cmd = new OracleCommand(sql, con);
+        cmd.BindByName = true;
+        cmd.Parameters.Add(":code", OracleDbType.Varchar2).Value = requestCode.Trim();
+
+        var result = await cmd.ExecuteScalarAsync(ct);
+        if (result is null || result == DBNull.Value) return null;
+        return Convert.ToInt64(result);
+    }
+
+    // ── SnapshotApprovedRequestAsync ──────────────────────────────────────────
+    // Copies the request's REQUEST_DETAIL lines into BUDGET_SMARTREP_REQ_DTL_APV
+    // (the approved-snapshot table the request-based Consol report reads).
+    // Replace-per-REQUEST_ID: any prior snapshot for this request is deleted first,
+    // so re-confirming overwrites it. CONTRACT_TYPE is snapshotted as NULL — that
+    // column does not exist on REQUEST_DETAIL; the report derives contract type from
+    // ITEM_NAME (mirroring the brain summary builder).
+    public async Task SnapshotApprovedRequestAsync(
+        long requestId, string approvedBy, CancellationToken ct)
+    {
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var trx = con.BeginTransaction();
+        try
+        {
+            using (var del = new OracleCommand(
+                "DELETE FROM BUDGET_SMARTREP_REQ_DTL_APV WHERE REQUEST_ID = :rid", con))
+            {
+                del.Transaction = trx;
+                del.BindByName  = true;
+                del.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+                await del.ExecuteNonQueryAsync(ct);
+            }
+
+            const string insertSql = @"
+                INSERT INTO BUDGET_SMARTREP_REQ_DTL_APV
+                    (REQUEST_ID, MAP_ID, FISCAL_YEAR, BUDGET_TYPE, PROJECT_CODE, DEPARTMENT_CODE,
+                     ACCOUNT_CODE, PERIOD_YEAR, PERIOD_MONTH, FORECAST_TYPE, FORECAST_AMOUNT,
+                     ITEM_NAME, CONTRACT_TYPE, APPROVED_AT, APPROVED_BY)
+                SELECT rd.REQUEST_ID, h.MAP_ID, h.FISCAL_YEAR, h.BUDGET_TYPE, h.PROJECT_CODE,
+                       rd.DEPARTMENT_CODE, rd.ACCOUNT_CODE, rd.PERIOD_YEAR, rd.PERIOD_MONTH,
+                       rd.FORECAST_TYPE, rd.FORECAST_AMOUNT, rd.ITEM_NAME, NULL, SYSDATE, :by
+                FROM   BUDGET_SMARTREP_REQUEST_DETAIL rd
+                JOIN   BUDGET_SMARTREP_BUDGET_REQUEST h ON h.REQUEST_ID = rd.REQUEST_ID
+                WHERE  rd.REQUEST_ID = :rid";
+            using (var ins = new OracleCommand(insertSql, con))
+            {
+                ins.Transaction = trx;
+                ins.BindByName  = true;
+                ins.Parameters.Add(":by",  OracleDbType.Varchar2).Value =
+                    string.IsNullOrWhiteSpace(approvedBy) ? "system" : approvedBy;
+                ins.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+                await ins.ExecuteNonQueryAsync(ct);
+            }
+
+            trx.Commit();
+        }
+        catch
+        {
+            trx.Rollback();
+            throw;
+        }
+    }
+
+    // ── UpdateAsync ──────────────────────────────────────────────────────────
+    public async Task<long> UpdateAsync(
+        SaveBudgetRequestCommand cmd, CancellationToken ct)
+    {
+        var requestId    = cmd.RequestId;
+        var nonZeroLines = cmd.Lines.Where(l => l.ForecastAmount != 0).ToList();
+
+        string? deptCode = null;
+        if (nonZeroLines.Any())
+        {
+            // For updates: prefer the DEPT_CODE already recorded in the existing detail rows
+            // (preserves historical mappings that may no longer be in VW_BUDGET_SR_DEP_CUR).
+            deptCode = await GetExistingDeptCodeAsync(requestId, ct);
+            // Fall back to the current-year view if no previous lines existed
+            if (string.IsNullOrEmpty(deptCode))
+                deptCode = await ResolveDeptCodeAsync(cmd.MapId, cmd.FiscalYear, ct);
+            if (string.IsNullOrEmpty(deptCode))
+            {
+                if (cmd.Status == "Draft")
+                {
+                    _logger.LogWarning(
+                        "Cannot resolve DEPT_CODE for MAP_ID={MapId}, year={Year} — " +
+                        "saving Draft header only (lines skipped)",
+                        cmd.MapId, cmd.FiscalYear);
+                    nonZeroLines = new List<BudgetRequestLineDto>();
+                }
+                else
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot resolve DEPT_CODE for MAP_ID={cmd.MapId}, year={cmd.FiscalYear}.");
+                }
+            }
+        }
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var trx = con.BeginTransaction();
+
+        try
+        {
+            // 1. UPDATE header
+            const string updateHeader = @"
+                UPDATE BUDGET_SMARTREP_BUDGET_REQUEST
+                SET    BUDGET_TYPE     = :btype,
+                       PROJECT_CODE    = :projCode,
+                       STATUS          = :status,
+                       NOTES           = :notes,
+                       TOTAL_BUDGET    = :totB,
+                       TOTAL_FORECAST  = :totF,
+                       LAST_MODIFIED_BY = :modBy,
+                       LAST_MODIFIED_AT = SYSDATE,
+                       REVISION_COUNT  = REVISION_COUNT + 1,
+                       SUBMITTED_BY    = CASE WHEN :status = 'Pending' THEN NVL(SUBMITTED_BY, :modBy)  ELSE SUBMITTED_BY END,
+                       SUBMITTED_AT    = CASE WHEN :status = 'Pending' THEN NVL(SUBMITTED_AT, SYSDATE) ELSE SUBMITTED_AT END
+                WHERE  REQUEST_ID = :rid";
+
+            using (var hCmd = new OracleCommand(updateHeader, con))
+            {
+                hCmd.Transaction = trx;
+                hCmd.BindByName  = true;
+                hCmd.Parameters.Add(":btype",    OracleDbType.Varchar2).Value = cmd.BudgetType;
+                hCmd.Parameters.Add(":projCode", OracleDbType.Varchar2).Value =
+                    (object?)cmd.ProjectCode ?? DBNull.Value;
+                hCmd.Parameters.Add(":status",   OracleDbType.Varchar2).Value = cmd.Status;
+                hCmd.Parameters.Add(":notes",    OracleDbType.Varchar2).Value =
+                    (object?)cmd.Notes ?? DBNull.Value;
+                hCmd.Parameters.Add(":totB",     OracleDbType.Decimal).Value  = cmd.TotalBudget;
+                hCmd.Parameters.Add(":totF",     OracleDbType.Decimal).Value  = cmd.TotalForecast;
+                hCmd.Parameters.Add(":modBy",    OracleDbType.Varchar2).Value = cmd.CreatedBy;
+                hCmd.Parameters.Add(":rid",      OracleDbType.Int64).Value    = requestId;
+                await hCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // 1.5 Snapshot existing lines for diff (must run before DELETE)
+            var oldLines = await LoadDetailLinesAsync(con, trx, requestId, ct);
+
+            // 2. DELETE existing detail lines
+            using (var dCmd = new OracleCommand(
+                "DELETE FROM BUDGET_SMARTREP_REQUEST_DETAIL WHERE REQUEST_ID = :rid", con))
+            {
+                dCmd.Transaction = trx;
+                dCmd.BindByName  = true;
+                dCmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+                await dCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // 3. Re-INSERT non-zero lines as-is. Distinct ITEM_NAMEs in the same
+            //    (account, month, forecast-type) slot are now allowed by the DBA
+            //    unique index on NVL(ITEM_NAME,'#OPEX#'), so no SUM-merge is needed
+            //    (the old collapse workaround that double-counted distinct asset/
+            //    brain items has been removed).
+            const string insertLine = @"
+                INSERT INTO BUDGET_SMARTREP_REQUEST_DETAIL
+                    (REQUEST_ID, DEPARTMENT_CODE, PROJECT_CODE, ACCOUNT_CODE,
+                     PERIOD_YEAR, PERIOD_MONTH, FORECAST_TYPE, FORECAST_AMOUNT, ITEM_NAME, CONTRACT_TYPE, ITEM_SEQ, ITEM_QTY, ITEM_DURATION_Y, ITEM_GO_LIVE_DATE)
+                VALUES
+                    (:rid, :deptCode, :projCode, :accCode,
+                     :py, :pm, :ft, :amt, :iname, :ctype, :iseq, :iqty, :idury, :igolive)";
+
+            foreach (var line in nonZeroLines)
+            {
+                using var lCmd = new OracleCommand(insertLine, con);
+                lCmd.Transaction = trx;
+                lCmd.BindByName  = true;
+                lCmd.Parameters.Add(":rid",      OracleDbType.Int64).Value    = requestId;
+                lCmd.Parameters.Add(":deptCode", OracleDbType.Varchar2).Value = deptCode!;
+                lCmd.Parameters.Add(":projCode", OracleDbType.Varchar2).Value =
+                    string.IsNullOrEmpty(cmd.ProjectCode) ? "BAU" : cmd.ProjectCode;
+                lCmd.Parameters.Add(":accCode",  OracleDbType.Varchar2).Value = line.AccountCode;
+                lCmd.Parameters.Add(":py",       OracleDbType.Int32).Value    = cmd.FiscalYear - 1 + line.ForecastType;  // P2: actual calendar year = FY-1 + FORECAST_TYPE
+                lCmd.Parameters.Add(":pm",       OracleDbType.Int32).Value    = line.PeriodMonth;
+                lCmd.Parameters.Add(":ft",       OracleDbType.Int32).Value    = line.ForecastType;
+                lCmd.Parameters.Add(":amt",      OracleDbType.Decimal).Value  = line.ForecastAmount;
+                lCmd.Parameters.Add(":iname",    OracleDbType.Varchar2).Value =
+                    string.IsNullOrWhiteSpace(line.ItemName) ? (object)DBNull.Value : line.ItemName;
+                lCmd.Parameters.Add(":ctype",    OracleDbType.Varchar2).Value =
+                    string.IsNullOrWhiteSpace(line.ContractType) ? (object)DBNull.Value : line.ContractType;
+                lCmd.Parameters.Add(":iseq",     OracleDbType.Int32).Value    = line.ItemSeq;
+                lCmd.Parameters.Add(":iqty",     OracleDbType.Decimal).Value  =
+                    line.Qty > 0 ? (object)line.Qty : DBNull.Value;
+                // durationY: null for brain/OPEX/legacy rows
+                lCmd.Parameters.Add(":idury",    OracleDbType.Decimal).Value  =
+                    line.DurationY.HasValue && line.DurationY.Value > 0 ? (object)line.DurationY.Value : DBNull.Value;
+                lCmd.Parameters.Add(":igolive",  OracleDbType.Date).Value     =
+                    line.GoLiveDate.HasValue ? (object)line.GoLiveDate.Value : DBNull.Value;
+                await lCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // 4. Record history with line-level diff
+            var diffRemark = BuildDiffRemark(oldLines, nonZeroLines);
+            await InsertHistoryAsync(con, trx, requestId, cmd.Status, cmd.Status,
+                cmd.CreatedBy, diffRemark, ct);
+
+            trx.Commit();
+            _logger.LogInformation(
+                "Budget request {RequestId} updated by {ModifiedBy} (Lines={Lines})",
+                requestId, cmd.CreatedBy, nonZeroLines.Count);
+            return requestId;
+        }
+        catch (Exception ex)
+        {
+            trx.Rollback();
+            _logger.LogError(ex, "Failed to update budget request {RequestId}", requestId);
+            throw;
+        }
+    }
+
+    // ── GetForEditAsync ──────────────────────────────────────────────────────
+    public async Task<BudgetRequestEditVm?> GetForEditAsync(
+        long requestId, CancellationToken ct)
+    {
+        const string headerSql = @"
+            SELECT r.REQUEST_ID, r.MAP_ID, d.MAP_NAME,
+                   r.FISCAL_YEAR, r.BUDGET_TYPE, r.PROJECT_CODE, r.NOTES, r.STATUS
+            FROM   BUDGET_SMARTREP_BUDGET_REQUEST r
+            JOIN   BUDGET_SMARTREP_DEPT_MAP d ON d.MAP_ID = r.MAP_ID
+            WHERE  r.REQUEST_ID = :rid";
+
+        const string linesSql = @"
+            SELECT ACCOUNT_CODE, PERIOD_MONTH, FORECAST_TYPE, FORECAST_AMOUNT, ITEM_NAME, CONTRACT_TYPE, NVL(ITEM_SEQ, 0), NVL(ITEM_QTY, 1), ITEM_DURATION_Y, ITEM_GO_LIVE_DATE
+            FROM   BUDGET_SMARTREP_REQUEST_DETAIL
+            WHERE  REQUEST_ID = :rid
+            ORDER  BY ACCOUNT_CODE, ITEM_SEQ, ITEM_NAME NULLS FIRST, PERIOD_MONTH, FORECAST_TYPE";
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+
+        BudgetRequestEditVm? vm = null;
+
+        // Load header
+        using (var cmd = new OracleCommand(headerSql, con))
+        {
+            cmd.BindByName = true;
+            cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            if (!await rdr.ReadAsync(ct)) return null;
+
+            vm = new BudgetRequestEditVm
+            {
+                RequestId   = rdr.GetInt64(0),
+                MapId       = rdr.GetInt64(1),
+                DeptName    = rdr.IsDBNull(2) ? "" : rdr.GetString(2),
+                FiscalYear  = rdr.GetInt32(3),
+                BudgetType  = rdr.GetString(4),
+                ProjectCode = rdr.IsDBNull(5) ? null : rdr.GetString(5),
+                Notes       = rdr.IsDBNull(6) ? null : rdr.GetString(6),
+                Status      = rdr.GetString(7),
+            };
+        }
+
+        // Load lines
+        var lines = new List<Application.Commands.Budget.BudgetRequestLineDto>();
+        using (var cmd = new OracleCommand(linesSql, con))
+        {
+            cmd.BindByName = true;
+            cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                lines.Add(new Application.Commands.Budget.BudgetRequestLineDto(
+                    AccountCode:    rdr.GetString(0),
+                    PeriodMonth:    rdr.GetInt32(1),
+                    ForecastType:   rdr.GetInt32(2),
+                    ForecastAmount: rdr.IsDBNull(3) ? 0m : rdr.GetDecimal(3),
+                    ItemName:       rdr.IsDBNull(4) ? null : rdr.GetString(4),
+                    ContractType:   rdr.IsDBNull(5) ? null : rdr.GetString(5),
+                    ItemSeq:        rdr.GetInt32(6),
+                    // NVL(ITEM_QTY, 1) covers NULL legacy rows; explicit guard kept for defence in depth.
+                    Qty:            rdr.IsDBNull(7) ? 1 : Convert.ToInt32(rdr.GetDecimal(7)),
+                    DurationY:      rdr.IsDBNull(8) ? (int?)null : Convert.ToInt32(rdr.GetDecimal(8)),
+                    GoLiveDate:     rdr.IsDBNull(9) ? (DateTime?)null : rdr.GetDateTime(9)
+                ));
+            }
+        }
+
+        return vm with { Lines = lines };
+    }
+
+    // ── GetMailContextAsync ──────────────────────────────────────────────────
+    // Mirrors GetForEditAsync's header join (r JOIN DEPT_MAP d ON d.MAP_ID = r.MAP_ID for
+    // MAP_NAME) plus a scalar subquery to BUDGET_SMARTREP_PROJECT for PROJECT_NAME (the request
+    // header itself has no project-name column). TotalAmount = TOTAL_FORECAST: at SUBMIT /
+    // SEND_TO_UPDATE / REQ_REVISE the request is still pre-confirm, so TOTAL_FORECAST (the sum
+    // of forecast lines) is the meaningful "amount of this request" — TOTAL_BUDGET only becomes
+    // meaningful once approved. DetailKey mirrors GetBudgetOverviewHandler.BuildRow /
+    // OracleChecklistRepository.BuildChecklistRow's own precedence: REQUEST_CODE when present,
+    // else the BudgetIdEncoder GUID string.
+    public async Task<MailRequestContext?> GetMailContextAsync(long requestId, CancellationToken ct)
+    {
+        const string sql = @"
+            SELECT r.REQUEST_ID, r.REQUEST_CODE, r.MAP_ID, d.MAP_NAME, r.BUDGET_TYPE, r.PROJECT_CODE,
+                   (SELECT MAX(p.PROJECT_NAME) FROM BUDGET_SMARTREP_PROJECT p
+                    WHERE p.PROJECT_CODE = r.PROJECT_CODE) AS PROJECT_NAME,
+                   r.FISCAL_YEAR, r.TOTAL_FORECAST, r.CREATED_BY
+            FROM   BUDGET_SMARTREP_BUDGET_REQUEST r
+            JOIN   BUDGET_SMARTREP_DEPT_MAP d ON d.MAP_ID = r.MAP_ID
+            WHERE  r.REQUEST_ID = :rid";
+
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var cmd = new OracleCommand(sql, con);
+        cmd.BindByName = true;
+        cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+
+        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        if (!await rdr.ReadAsync(ct)) return null;
+
+        var requestCode = rdr.IsDBNull(1) ? null : rdr.GetString(1);
+        var detailKey   = !string.IsNullOrEmpty(requestCode)
+            ? requestCode
+            : BudgetIdEncoder.ToGuid(requestId).ToString();
+
+        return new MailRequestContext(
+            RequestId:      requestId,
+            RequestCode:    requestCode ?? detailKey,
+            MapId:          rdr.GetInt64(2),
+            DepartmentName: rdr.IsDBNull(3) ? "" : rdr.GetString(3),
+            BudgetType:     rdr.GetString(4),
+            ProjectCode:    rdr.IsDBNull(5) ? null : rdr.GetString(5),
+            ProjectName:    rdr.IsDBNull(6) ? null : rdr.GetString(6),
+            FiscalYear:     rdr.GetInt32(7),
+            TotalAmount:    rdr.IsDBNull(8) ? 0m : rdr.GetDecimal(8),
+            CreatedBy:      rdr.GetString(9),
+            DetailKey:      detailKey);
+    }
+
+    // ── Private helpers ──────────────────────────────────────────────────────
+    // Removed private ParseStatus — all callers use BudgetRequestStatusOracle.FromDbString.
+
+    // ── LoadDetailLinesAsync ─────────────────────────────────────────────────────
+    /// <summary>Reads existing detail lines within the current transaction for diff computation.</summary>
+    private static async Task<List<(string AccCode, int Month, int ForecastType, decimal Amount, string? ItemName, string? ContractType, int ItemSeq)>>
+        LoadDetailLinesAsync(
+            OracleConnection  con,
+            OracleTransaction trx,
+            long              requestId,
+            CancellationToken ct)
+    {
+        using var cmd = new OracleCommand(
+            @"SELECT ACCOUNT_CODE, PERIOD_MONTH, FORECAST_TYPE, NVL(FORECAST_AMOUNT, 0), ITEM_NAME, CONTRACT_TYPE, NVL(ITEM_SEQ, 0)
+              FROM   BUDGET_SMARTREP_REQUEST_DETAIL
+              WHERE  REQUEST_ID = :rid
+              ORDER  BY ACCOUNT_CODE, PERIOD_MONTH, FORECAST_TYPE",
+            con);
+        cmd.Transaction = trx;
+        cmd.BindByName  = true;
+        cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+        var result = new List<(string, int, int, decimal, string?, string?, int)>();
+        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        while (await rdr.ReadAsync(ct))
+            result.Add((rdr.GetString(0), rdr.GetInt32(1), rdr.GetInt32(2),
+                        rdr.IsDBNull(3) ? 0m : rdr.GetDecimal(3),
+                        rdr.IsDBNull(4) ? null : rdr.GetString(4),
+                        rdr.IsDBNull(5) ? null : rdr.GetString(5),
+                        rdr.GetInt32(6)));
+        return result;
+    }
+
+    // ── BuildDiffRemark ──────────────────────────────────────────────────────────
+    /// <summary>
+    /// Compares old DB lines vs new lines and returns a compact JSON diff string
+    /// that fits in VARCHAR2(1000).
+    /// Key includes ItemName so per-item asset/brain rows are tracked individually.
+    /// Format: [{"a":"ACCT","m":1,"t":0,"o":0,"n":5000}] or with item name:
+    ///         [{"a":"10604001","m":12,"t":0,"o":0,"n":100000,"i":"เครื่องบันทึกเสียง"}]
+    /// </summary>
+    private static string BuildDiffRemark(
+        List<(string AccCode, int Month, int ForecastType, decimal Amount, string? ItemName, string? ContractType, int ItemSeq)> oldLines,
+        List<BudgetRequestLineDto>                                                                                               newLines)
+    {
+        // Key includes CONTRACT_TYPE and ITEM_SEQ so brain/asset lines that share an item name (even the
+        // same default "ยังไม่ระบุ") are tracked separately — mirrors the UX_BSREP_REQ_DETAIL unique key.
+        // Without ITEM_SEQ, ToDictionary throws on duplicate (account, month, forecast-type, item-name, CT) keys.
+        var oldDict = oldLines.ToDictionary(
+            x => (x.AccCode, x.Month, x.ForecastType, x.ItemName ?? "", x.ContractType ?? "", x.ItemSeq), x => x.Amount);
+        var newDict = newLines.ToDictionary(
+            x => (x.AccountCode, x.PeriodMonth, x.ForecastType, x.ItemName ?? "", x.ContractType ?? "", x.ItemSeq),
+            x => (x.ForecastAmount, x.ItemName));
+
+        var allKeys = oldDict.Keys.Union(newDict.Keys)
+            .OrderBy(k => k.Item1).ThenBy(k => k.Item2).ThenBy(k => k.Item3).ThenBy(k => k.Item4).ThenBy(k => k.Item5).ThenBy(k => k.Item6)
+            .ToList();
+
+        var sb = new System.Text.StringBuilder("[");
+        int count = 0, skipped = 0;
+        const int maxLen = 950;
+
+        foreach (var key in allKeys)
+        {
+            var o = oldDict.TryGetValue(key, out var ov) ? ov : 0m;
+            var (nv, itemName) = newDict.TryGetValue(key, out var nvTuple) ? nvTuple : (0m, null);
+            if (o == nv) continue;
+
+            // For deleted items (key exists only in old dict), itemName from newDict is null.
+            // Fall back to the key's own ItemName so "ลบ" entries also show the 📎 item name.
+            var displayName = !string.IsNullOrEmpty(itemName) ? itemName
+                            : !string.IsNullOrEmpty(key.Item4) ? key.Item4
+                            : null;
+
+            // Build optional item-name field — truncate to 30 chars to keep REMARK within 1000 bytes
+            var iField = "";
+            if (!string.IsNullOrEmpty(displayName))
+            {
+                var safeName = displayName.Length > 30 ? displayName[..30] : displayName;
+                iField = $",\"i\":\"{EscapeJsonString(safeName)}\"";
+            }
+
+            var entry = $"{{\"a\":\"{key.Item1}\",\"m\":{key.Item2},\"t\":{key.Item3},\"o\":{o},\"n\":{nv}{iField}}}";
+            if (sb.Length + entry.Length + 2 > maxLen) { skipped++; continue; }
+            if (count > 0) sb.Append(',');
+            sb.Append(entry);
+            count++;
+        }
+        sb.Append(']');
+
+        if (count == 0 && skipped == 0) return "ไม่มีการเปลี่ยนแปลงในบรรทัดรายการ";
+        if (count == 0) return $"มีการเปลี่ยนแปลง {skipped} รายการ (รายละเอียดเกินขนาดที่จัดเก็บ)";
+        if (skipped > 0) sb.Insert(sb.Length - 1, $",{{\"_more\":{skipped}}}");
+        return sb.ToString();
+    }
+
+    private static string EscapeJsonString(string s) =>
+        s.Replace("\\", "\\\\").Replace("\"", "\\\"")
+         .Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
+
+    // ── InsertHistoryAsync ───────────────────────────────────────────────────
+    /// <summary>Write one row to BUDGET_SMARTREP_REQ_HISTORY within an existing transaction.</summary>
+    private static async Task InsertHistoryAsync(
+        OracleConnection  con,
+        OracleTransaction trx,
+        long              requestId,
+        string?           fromStatus,
+        string            toStatus,
+        string            actionBy,
+        string?           remark,
+        CancellationToken ct)
+    {
+        const string sql = @"
+            INSERT INTO BUDGET_SMARTREP_REQ_HISTORY
+                (HISTORY_ID, REQUEST_ID, FROM_STATUS, TO_STATUS, ACTION_BY, ACTION_AT, REMARK)
+            VALUES
+                (SEQ_BT_HISTORY.NEXTVAL, :rid, :fromSts, :toSts, :actBy, SYSDATE, :remark)";
+        using var cmd = new OracleCommand(sql, con);
+        cmd.Transaction = trx;
+        cmd.BindByName  = true;
+        cmd.Parameters.Add(":rid",     OracleDbType.Int64).Value    = requestId;
+        cmd.Parameters.Add(":fromSts", OracleDbType.Varchar2).Value = (object?)fromStatus ?? DBNull.Value;
+        cmd.Parameters.Add(":toSts",   OracleDbType.Varchar2).Value = toStatus;
+        cmd.Parameters.Add(":actBy",   OracleDbType.Varchar2).Value = actionBy;
+        cmd.Parameters.Add(":remark", OracleDbType.Varchar2).Value = (object?)remark ?? DBNull.Value;
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private async Task<string?> ResolveDeptCodeAsync(long mapId, int year, CancellationToken ct)
+    {
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+
+        // ── Pass 1: year-specific view (preferred — matches historical year data) ──
+        using (var cmd = new OracleCommand(
+            @"SELECT DEPARTMENT_CODE
+              FROM   VW_BUDGET_SR_DEP_CUR
+              WHERE  MAP_ID      = :mapId
+                AND  PERIOD_YEAR = :year
+                AND  ROWNUM      = 1",
+            con))
+        {
+            cmd.BindByName = true;
+            cmd.Parameters.Add(":mapId", OracleDbType.Int64).Value = mapId;
+            cmd.Parameters.Add(":year",  OracleDbType.Int32).Value = year;
+            var r1 = await cmd.ExecuteScalarAsync(ct);
+            if (r1 is not (null or DBNull))
+                return r1.ToString()!.Trim();
+        }
+
+        _logger.LogWarning(
+            "VW_BUDGET_SR_DEP_CUR returned no row for MAP_ID={MapId} YEAR={Year} — " +
+            "falling back to DEPT_MAP_DTL CURRENT_FLAG=1",
+            mapId, year);
+
+        // ── Pass 2: DEPT_MAP_DTL direct — current active DEPT_CODE for this MAP_ID ──
+        using (var cmd2 = new OracleCommand(
+            @"SELECT DEPT_CODE FROM (
+                  SELECT DEPT_CODE
+                  FROM   BUDGET_SMARTREP_DEPT_MAP_DTL
+                  WHERE  MAP_ID       = :mapId
+                    AND  CURRENT_FLAG = 1
+                  ORDER  BY EFFECTIVE_START_DATE DESC
+              ) WHERE ROWNUM = 1",
+            con))
+        {
+            cmd2.BindByName = true;
+            cmd2.Parameters.Add(":mapId", OracleDbType.Int64).Value = mapId;
+            var r2 = await cmd2.ExecuteScalarAsync(ct);
+            if (r2 is not (null or DBNull))
+                return r2.ToString()!.Trim();
+        }
+
+        _logger.LogWarning(
+            "No DEPT_CODE found in VW_BUDGET_SR_DEP_CUR or DEPT_MAP_DTL for MAP_ID={MapId} YEAR={Year}",
+            mapId, year);
+        return null;
+    }
+
+    private async Task<string?> GetExistingDeptCodeAsync(long requestId, CancellationToken ct)
+    {
+        using var con = new OracleConnection(_connStr);
+        await con.OpenAsync(ct);
+        using var cmd = new OracleCommand(
+            @"SELECT DEPARTMENT_CODE
+              FROM   BUDGET_SMARTREP_REQUEST_DETAIL
+              WHERE  REQUEST_ID = :rid
+                AND  ROWNUM     = 1",
+            con);
+        cmd.BindByName = true;
+        cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+        var result = await cmd.ExecuteScalarAsync(ct);
+        return (result is DBNull || result is null) ? null : result.ToString()!.Trim();
+    }
+}

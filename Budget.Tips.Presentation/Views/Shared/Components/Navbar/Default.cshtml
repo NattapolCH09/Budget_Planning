@@ -1,0 +1,216 @@
+@* ============================================================
+   Navbar.cshtml — Budget Tips Navbar ViewComponent
+   CSS: theme.css, navbar.css
+   ============================================================ *@
+@model Budget.Tips.Presentation.ViewComponents.NavbarViewComponent.NavbarVm
+@using Budget.Tips.Application.Abstractions
+@using Microsoft.Extensions.Hosting
+@inject ITestModeService TestMode
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnv
+
+<header class="navbar" role="banner">
+
+    @* {{!-- ── Left: Toggle + Title ──────────────────────────── --}} *@
+    <div class="nav-left">
+
+        <button class="toggle-btn"
+                type="button"
+                id="bt-toggle"
+                title="Toggle Sidebar"
+                aria-label="Toggle sidebar"
+                aria-expanded="true"
+                aria-controls="bt-sidebar">
+            <i class="fa-solid fa-bars"></i>
+        </button>
+
+        @* Breadcrumb — populate via ViewData["Breadcrumbs"] as IEnumerable<(string Label, string? Url)> *@
+        @if (ViewData["Breadcrumbs"] is IEnumerable<(string Label, string? Url)> crumbs && crumbs.Any())
+        {
+            <nav class="breadcrumb" aria-label="Breadcrumb" style="display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted)">
+                @foreach (var (label, url) in crumbs)
+                {
+                    if (!string.IsNullOrEmpty(url))
+                    {
+                        <a href="@url" style="color:var(--text-muted);text-decoration:none">@label</a>
+                        <span aria-hidden="true" style="color:var(--text-disabled)">›</span>
+                    }
+                    else
+                    {
+                        <span style="color:var(--text-secondary)">@label</span>
+                    }
+                }
+            </nav>
+        }
+
+        <h1 class="page-title">@(ViewContext.ViewData["Title"] ?? "Dashboard")</h1>
+
+    </div>
+
+    @* {{!-- ── Right: Actions + User ─────────────────────────── --}} *@
+    <div class="nav-right">
+
+        @* {{!-- Notification bell --}} *@
+        <button class="icon-btn"
+                type="button"
+                title="การแจ้งเตือน"
+                aria-label="การแจ้งเตือน @(Model.UnreadNotifications > 0 ? $"({Model.UnreadNotifications} ใหม่)" : "")">
+            <i class="fa-regular fa-bell"></i>
+            @if (Model.UnreadNotifications > 0)
+            {
+                <span class="notif-dot"
+                      aria-label="@Model.UnreadNotifications การแจ้งเตือนที่ยังไม่ได้อ่าน"></span>
+            }
+        </button>
+
+        @* {{!-- Help --}} *@
+        <button class="icon-btn"
+                type="button"
+                title="ช่วยเหลือ"
+                aria-label="ช่วยเหลือ">
+            <i class="fa-regular fa-circle-question"></i>
+        </button>
+
+        @* {{!-- Test Mode Switcher — Dev + Staging only.
+              In Production CookieTestModeService ignores the cookie anyway,
+              so hiding the widget keeps the UX from looking broken. --}} *@
+        @if ((HostEnv.IsDevelopment() || HostEnv.IsStaging()) && TestMode.SwitcherEnabled)
+        {
+        <div class="tm-switcher" id="tmSwitcher">
+
+            @* Trigger *@
+            <button class="tm-trigger @(TestMode.Current.IsActive ? "is-active" : "")"
+                    type="button"
+                    id="tmTrigger"
+                    title="Test Mode"
+                    aria-expanded="false"
+                    aria-haspopup="true"
+                    aria-controls="tmPanel">
+                <i class="fa-solid fa-flask-vial"></i>
+                @if (TestMode.Current.IsActive)
+                {
+                    <span class="tm-role-badge">@(TestMode.Current.Role switch {
+                        TestRole.Admin    => "Admin",
+                        TestRole.Reviewer => "Reviewer",
+                        TestRole.Drafter  => "Drafter",
+                        _                 => "?"
+                    })</span>
+                }
+            </button>
+
+            @* Panel *@
+            <div class="tm-panel" id="tmPanel" hidden>
+
+                <div class="tm-panel-header">
+                    <i class="fa-solid fa-flask-vial"></i>
+                    <span class="tm-panel-title">Test Mode</span>
+                    @if (TestMode.Current.IsActive)
+                    {
+                        <span class="tm-on-badge">เปิดอยู่</span>
+                    }
+                </div>
+
+                <form method="post" action="@Url.Action("SetTestMode", "Settings")" id="tmForm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl"
+                           value="@(Context.Request.Path + Context.Request.QueryString)" />
+
+                    @* Role selector *@
+                    <div class="tm-roles" role="radiogroup" aria-label="เลือก Role">
+                        @{
+                            var roleOptions = new[]
+                            {
+                                (Val: 0, Label: "Admin",    Desc: "เห็นทุกเมนู"),
+                                (Val: 1, Label: "Reviewer", Desc: "เห็นทุกเมนู"),
+                                (Val: 2, Label: "Drafter",  Desc: "ไม่เห็น รายงาน/ระบบ"),
+                            };
+                        }
+                        @foreach (var r in roleOptions)
+                        {
+                            var isChecked = TestMode.Current.IsActive && (int)TestMode.Current.Role == r.Val;
+                            <label class="tm-role-opt @(isChecked ? "is-checked" : "")">
+                                <input type="radio"
+                                       name="role"
+                                       value="@r.Val"
+                                       class="tm-radio"
+                                       @(isChecked ? "checked" : "") />
+                                <span class="tm-role-name">@r.Label</span>
+                                <span class="tm-role-desc">@r.Desc</span>
+                            </label>
+                        }
+                    </div>
+
+                    @* Impersonate a real user — resolves their role + departments server-side *@
+                    <div class="tm-user-block" id="tmUserBlock">
+                        <label class="tm-dept-label" for="tmUserSearch">ทดสอบเป็นคน (ค้นหา ID / ชื่อ)</label>
+                        <input type="text" id="tmUserSearch" class="tm-user-search"
+                               placeholder="พิมพ์ ID หรือ ชื่อ…" autocomplete="off" />
+                        <div id="tmUserResults" class="tm-user-results" hidden></div>
+                        <input type="hidden" name="userId" id="tmUserId" value="" />
+                        <div id="tmUserPicked" class="tm-user-picked" hidden></div>
+                        @if (TestMode.Current.IsActive && !string.IsNullOrWhiteSpace(TestMode.Current.ImpersonatedUser))
+                        {
+                            <div class="tm-user-current">
+                                กำลังเป็น: <strong>@TestMode.Current.ImpersonatedUser</strong>
+                                @if (!string.IsNullOrWhiteSpace(TestMode.Current.DepartmentName))
+                                { <span> · แผนก: @TestMode.Current.DepartmentName</span> }
+                            </div>
+                        }
+                    </div>
+
+                    <button type="submit" class="tm-btn-save">
+                        <i class="fa-solid fa-check"></i>
+                        บันทึก
+                    </button>
+                </form>
+
+                @if (TestMode.Current.IsActive)
+                {
+                    <form method="post" action="@Url.Action("ClearTestMode", "Settings")">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="returnUrl"
+                               value="@(Context.Request.Path + Context.Request.QueryString)" />
+                        <button type="submit" class="tm-btn-clear">
+                            <i class="fa-solid fa-xmark"></i>
+                            ปิด Test Mode
+                        </button>
+                    </form>
+                }
+
+            </div>@* /.tm-panel *@
+        </div>@* /.tm-switcher *@
+        }
+
+        <div class="navbar-divider" aria-hidden="true"></div>
+
+        @* {{!-- User chip --}} *@
+        <div class="user-chip"
+             role="button"
+             tabindex="0"
+             aria-label="@Model.EmployeeName — @Model.Department"
+             aria-haspopup="true">
+
+            <div class="user-avatar" aria-hidden="true">
+                @if (!string.IsNullOrWhiteSpace(Model.AvatarUrl) && Model.AvatarUrl != "-")
+                {
+                    <img src="@Model.AvatarUrl"
+                         alt="@Model.EmployeeName"
+                         loading="lazy" />
+                }
+                else
+                {
+                    @(Model.EmployeeName?.Length > 0
+                        ? Model.EmployeeName[0].ToString().ToUpper()
+                        : "U")
+                }
+            </div>
+
+            <div class="user-info-wrap">
+                <span class="user-name">@Model.EmployeeName</span>
+                <span class="user-dept">@Model.Department</span>
+            </div>
+
+        </div>
+
+    </div>
+
+</header>

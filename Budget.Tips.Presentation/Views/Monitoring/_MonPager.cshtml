@@ -1,0 +1,85 @@
+@*
+    Shared pager for the Activity / Uploads tabs.
+    Model is dynamic to accept PagedResult<T> for any T.
+    Caller MUST populate the following ViewData entries before calling:
+        ViewData["MonTab"]    = "activity" | "uploads"  (required)
+        ViewData["MonModule"] = filter
+        ViewData["MonKind"]   = filter
+        ViewData["MonUser"]   = filter
+        ViewData["MonFrom"]   = filter (yyyy-MM-dd)
+        ViewData["MonTo"]     = filter (yyyy-MM-dd)
+*@
+@model object
+@{
+    dynamic paged       = Model!;
+    int total           = paged.Total;
+    int pageNumber      = paged.PageNumber;
+    int pageSize        = paged.PageSize;
+    int totalPages      = paged.TotalPages;
+    int start           = paged.Start;
+    int end             = paged.End;
+
+    string? tab    = ViewData["MonTab"] as string ?? "activity";
+    string? user   = ViewData["MonUser"]   as string;
+    string? module = ViewData["MonModule"] as string;
+    string? kind   = ViewData["MonKind"]   as string;
+    string? from   = ViewData["MonFrom"]   as string;
+    string? to     = ViewData["MonTo"]     as string;
+
+    string Q(string? v) => v is null ? "" : System.Net.WebUtility.UrlEncode(v);
+    string qsBase =
+        $"tab={tab}" +
+        $"&module={Q(module)}&kind={Q(kind)}&user={Q(user)}" +
+        $"&from={Q(from)}&to={Q(to)}" +
+        $"&pageSize={pageSize}";
+
+    var firstDisabled = pageNumber == 1     || total == 0;
+    var lastDisabled  = pageNumber >= totalPages || total == 0;
+
+    var startPage = Math.Max(1, pageNumber - 2);
+    var endPage   = Math.Min(totalPages, startPage + 4);
+    startPage     = Math.Max(1, endPage - 4);
+}
+
+<div class="bt-table-footer">
+    <div class="bt-page-info">
+        @if (total == 0)
+        {
+            <text>0 รายการ</text>
+        }
+        else
+        {
+            <text>แสดง @start–@end จาก @total รายการ</text>
+        }
+    </div>
+
+    <div class="bt-pagination">
+        <a class="bt-page-btn @(firstDisabled ? "disabled" : "")"
+           href="?@qsBase&page=1" aria-label="หน้าแรก">«</a>
+        <a class="bt-page-btn @(firstDisabled ? "disabled" : "")"
+           href="?@qsBase&page=@(Math.Max(1, pageNumber - 1))" aria-label="ก่อนหน้า">‹</a>
+
+        @for (var p = startPage; p <= endPage; p++)
+        {
+            <a class="bt-page-btn @(p == pageNumber ? "active" : "")"
+               href="?@qsBase&page=@p">@p</a>
+        }
+
+        <a class="bt-page-btn @(lastDisabled ? "disabled" : "")"
+           href="?@qsBase&page=@(Math.Min(Math.Max(1, totalPages), pageNumber + 1))"
+           aria-label="ถัดไป">›</a>
+        <a class="bt-page-btn @(lastDisabled ? "disabled" : "")"
+           href="?@qsBase&page=@Math.Max(1, totalPages)" aria-label="หน้าสุดท้าย">»</a>
+
+        <div style="display:flex;align-items:center;gap:6px;margin-left:8px;font-size:.85rem;color:#475569">
+            <label for="pgSize">ต่อหน้า</label>
+            <select id="pgSize" class="bt-input bt-select" style="width:auto;padding:4px 8px"
+                    onchange="(function(v){var u=new URL(window.location.href);u.searchParams.set('pageSize',v);u.searchParams.set('page','1');window.location.href=u.toString();})(this.value)">
+                <option value="10"  selected="@(pageSize == 10)">10</option>
+                <option value="25"  selected="@(pageSize == 25)">25</option>
+                <option value="50"  selected="@(pageSize == 50)">50</option>
+                <option value="100" selected="@(pageSize == 100)">100</option>
+            </select>
+        </div>
+    </div>
+</div>

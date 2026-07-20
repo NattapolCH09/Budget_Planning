@@ -1,0 +1,14 @@
+namespace Budget.Tips.Application.ViewModels.Project;
+
+/// <summary>
+/// One project (master row) for the "จัดการ Project" modal on Budget Overview.
+/// Scoped to a department identity (MapId) + fiscal year; BUDGET_TYPE is always 'Project'.
+/// <paramref name="InUse"/> is true when any BUDGET_SMARTREP_BUDGET_REQUEST row (any status,
+/// including Draft) references this PROJECT_CODE — such a project can no longer be renamed/deleted.
+/// </summary>
+public sealed record ManageProjectItem(
+    string ProjectCode,
+    string ProjectName,
+    string DepartmentCode,
+    bool   InUse,
+    bool   IsMaster = false);   // true = project-master row (rename/delete-able); false = activity-derived (read-only)

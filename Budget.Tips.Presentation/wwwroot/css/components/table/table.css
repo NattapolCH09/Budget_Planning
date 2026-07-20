@@ -1,0 +1,578 @@
+/* ============================================================
+   table.css — Shared Budget Table Component
+   ขึ้นกับ: theme.css
+   ============================================================ */
+
+/* overflow:hidden used for border-radius clipping.
+   If sticky column breaks on Safari/Firefox, replace with
+   outline/box-shadow approach instead. */
+.table-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: calc(100vh - var(--navbar-h) - 220px);
+}
+.table-scroll::-webkit-scrollbar       { height: 6px; }
+.table-scroll::-webkit-scrollbar-track { background: #f1f5f9; }
+.table-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+/* Budget Table */
+table.bt {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 1200px;
+    table-layout: fixed;
+}
+
+    table.bt th:nth-child(1),
+    table.bt td:nth-child(1) {
+        width: 280px;
+    }
+
+    table.bt th:nth-child(n+2),
+    table.bt td:nth-child(n+2) {
+        width: 170px;
+    }
+
+table.bt thead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+}
+
+    /* Row แรก — ปีงบประมาณ */
+    table.bt thead tr:first-child th {
+        position: sticky;
+        top: 0;
+        z-index: 21;
+        background: #ffffff;
+    }
+
+    /* Row ที่สอง — Budget/Actual/Forecast... */
+    table.bt thead tr:nth-child(2) th {
+        position: sticky;
+        z-index: 21;
+        background: #ffffff;
+    }
+
+    table.bt th {
+        padding: 12px 20px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        box-shadow: inset 1px -1px 0 var(--border-strong);
+        white-space: nowrap;
+    }
+
+table.bt td { padding: 10px 20px; font-size: 12px; border-bottom: 1px solid var(--primary-05); }
+
+.th-cat      { background: #ffffff; text-align: left; color: var(--text-primary); }
+
+/* ── Three-tone year header treatment (locked in 2026-06; soft palette) ──────
+   The wizard's Step 2 grid shows 4 year-groups (left → right):
+     1. CURRENT   (FY-1) — reference / historical data
+                  → soft blue   (.th-year-now / .th-sub-now / .cell-now)
+     2. REQUESTED (FY)   — the budget being created; focal column
+                  → indigo      (.th-year-requested / .th-sub-requested /
+                                 .cell-requested)
+     3. PROJECTION Y+1   → soft grey (.th-year-next / .th-sub-next /
+                                       .cell-next)
+     4. PROJECTION Y+2   → same grey treatment
+   The palette is navy → indigo → grey ONLY. No green. The 2027 column is
+   distinct via indigo tint + indigo accent borders, not via a "(REQUESTED)"
+   label. */
+
+/* Year-level header (top row) */
+.th-year-now {
+    background: #dbeafe !important;       /* blue-100 */
+    color:      #1e3a8a !important;       /* blue-900 */
+    text-align: center;
+    font-weight: 700;
+    border-left: 1px solid #93c5fd;
+}
+.th-year-requested {
+    background: #c7d2fe !important;       /* indigo-200 */
+    color:      #1e1b4b !important;       /* indigo-950 */
+    text-align: center;
+    font-weight: 700;
+    border-left:  2px solid #a5b4fc;
+    border-right: 2px solid #a5b4fc;
+}
+.th-year-next {
+    background: #e2e8f0;                  /* slate-200 */
+    color:      #334155;                  /* slate-700 */
+    text-align: center;
+    font-weight: 600;
+    border-left: 1px solid #cbd5e1;
+}
+
+.th-sub {
+    font-size: 10px;
+    font-weight: 700;
+    text-align: center;
+    padding: 8px 20px;
+}
+/* Sub-header bands continuing the year-group palette down to the body. */
+.th-sub-now {
+    background: #eff6ff !important;       /* blue-50 */
+    color:      #1e40af !important;       /* blue-800 */
+    border-left: 1px solid #bfdbfe;
+}
+.th-sub-requested {
+    background: #e0e7ff !important;       /* indigo-100 */
+    color:      #312e81 !important;       /* indigo-900 */
+    font-weight: 700;
+    border-left:  2px solid #c7d2fe;
+    border-right: 2px solid #c7d2fe;
+}
+.th-sub-next {
+    background: #f1f5f9;                  /* slate-100 */
+    color:      #475569;                  /* slate-600 */
+    border-left: 1px solid #e2e8f0;
+}
+
+/* Data cells — same palette continued so each column reads as a coherent
+   band from year header → sub-header → body → tfoot. Right-aligned because
+   numbers belong on the right (tabular-nums variant set in tfoot/total
+   overrides further down). */
+.cell-now {
+    background: #f8fafc;                  /* slate-50 */
+    text-align: right;
+}
+.cell-requested {
+    background:   #eef2ff;                /* indigo-50 */
+    color:        #1e1b4b;                /* indigo-950 */
+    border-left:  2px solid #c7d2fe;
+    border-right: 2px solid #c7d2fe;
+    font-weight: 600;
+    text-align: right;
+}
+.cell-next {
+    background: #fafafa;                  /* near-white grey */
+    text-align: right;
+}
+
+/* Position-based fallback for the main #budgetTable body cells — the JS
+   row renderer doesn't add per-column classes, so we colour by index.
+   Columns (1-based): 1=รายละเอียด sticky · 2-5=CURRENT · 6=REQUESTED ·
+   7=Y+1 · 8=Y+2. */
+#budgetTable tbody td:nth-child(2),
+#budgetTable tbody td:nth-child(3),
+#budgetTable tbody td:nth-child(4),
+#budgetTable tbody td:nth-child(5) {
+    background: #f8fafc;                  /* CURRENT band */
+}
+#budgetTable tbody td:nth-child(6) {
+    background:   #eef2ff;                /* REQUESTED band */
+    border-left:  2px solid #c7d2fe;
+    border-right: 2px solid #c7d2fe;
+    font-weight: 600;
+}
+#budgetTable tbody td:nth-child(7),
+#budgetTable tbody td:nth-child(8) {
+    background: #fafafa;                  /* PROJECTION band */
+}
+
+.td-sticky { position: sticky; left: 0; z-index: 10; background: var(--surface); }
+.td-sticky-subtotal {
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    background-color: var(--surface) !important;
+    background-image: linear-gradient(var(--primary-25), var(--primary-25)) !important;
+    font-weight: 800;
+    color: #001866;
+}
+
+/* Category row */
+.cat-row td            { font-weight: 700; background: var(--surface); }
+.cat-row:hover td      { background: var(--primary-03); cursor: pointer; }
+/* Keep sticky column opaque on hover — prevents scrolled budget numbers from bleeding through */
+.cat-row:hover .td-sticky {
+    background-color: var(--surface) !important;
+    background-image: linear-gradient(var(--primary-03), var(--primary-03)) !important;
+}
+.cat-row .td-sticky    { font-size: 13px; color: var(--primary); }
+
+/* Month row */
+.month-row             { background: var(--primary-03); }
+.month-row:hover       { background: var(--primary-05); }
+.month-row td          { font-size: 11px; color: var(--text-secondary); }
+.month-row .td-sticky  { padding-left: 40px; position: relative; }
+.v-line                { position: absolute; left: 24px; top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
+
+/* Subtotal row */
+.subtotal-row    { background: var(--primary-08) !important; }
+.subtotal-row td { font-size: 11px; font-weight: 700; color: var(--primary); }
+/* Sticky first cell must be opaque so scrolled content does not bleed through */
+.subtotal-row .td-sticky {
+    background-color: var(--surface) !important;
+    background-image: linear-gradient(var(--primary-08), var(--primary-08)) !important;
+}
+
+/* ── Summary rows — solid navy band overrides column tints ──────────────────
+   Total Gross (tfoot) and any mid-table summary row tagged `.row-total`
+   must read as a single continuous bar across all year-groups, ignoring
+   the .cell-now / .cell-requested / .cell-next tints that each <td> still
+   carries from the column palette above. The selectors target <td> directly
+   (not <tr>) because cell background hides row background; the !important
+   beats the duplicate column rules historically defined here. */
+.tfoot-row,
+tr.row-total {
+    background: var(--primary);
+}
+.tfoot-row > td,
+table.bt tr.row-total > td {
+    background:   var(--primary) !important;   /* #001866 navy */
+    color:        #ffffff !important;
+    border-left:  none !important;
+    border-right: none !important;
+    padding:      20px;
+    font-size:    13px;
+    font-weight:  800;
+    font-family:  var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align:   right;
+}
+.tfoot-row > td:first-child,
+.tfoot-row > .td-sticky,
+table.bt tr.row-total > td:first-child,
+table.bt tr.row-total > td.col-detail {
+    text-align:     left;
+    font-family:    var(--font);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-variant-numeric: normal;
+}
+.tfoot-row > td input,
+table.bt tr.row-total > td input {
+    background: transparent !important;
+    color:      #ffffff !important;
+    border:     none;
+}
+.tfoot-row:hover > td,
+table.bt tr.row-total:hover > td {
+    background: var(--primary) !important;
+    filter:     none;
+}
+
+/* Mid-tier band — Subtotal rows (per-category aggregates). Slate-600 reads
+   as less prominent than the navy Total Gross but still stands apart from
+   per-row column tints. Apply via `<tr class="row-subtotal">`. */
+table.bt tr.row-subtotal > td {
+    background:   #475569 !important;          /* slate-600 */
+    color:        #ffffff !important;
+    border-left:  none !important;
+    border-right: none !important;
+    font-weight:  700;
+    text-align:   right;
+}
+table.bt tr.row-subtotal > td:first-child,
+table.bt tr.row-subtotal > td.col-detail {
+    text-align: left;
+}
+
+/* Legacy navy-overlay total cell — retained for category subtotals that
+   still use cell-level (not row-level) totaling. New code should prefer
+   `.row-total` / `.row-subtotal` on the <tr>. */
+.cell-total {
+    background:  var(--primary-80) !important;
+    border-left: 2px solid var(--primary-12);
+    text-align:  right;
+    font-weight: 800;
+    color:       #001866;
+}
+
+.group-subtotal-row .cell-total {
+    background: rgba(0, 24, 102, 0.22) !important;
+}
+
+/* Section / group header row — matches Detail page .bd-section-row.
+   Used by the main grid and the brain panel as a non-collapsible
+   full-width group divider. The asset panel switched to a collapsible
+   multi-cell group row (see .asset-group-row below). */
+.bd-section-row td {
+    background: var(--primary-12) !important;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--primary);
+    padding: 8px 20px !important;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
+
+/* ── Detail page: collapsible group header row (Brain + Asset summary tables) ──
+   The topic header now carries the aggregated totals (sec.SubtotalValues) and is
+   clickable to collapse its items — mirrors .asset-group-row / .brain-group-row
+   from Create Step 2. The row keeps .bd-section-row (so the brain/asset filter JS
+   still finds it via .bd-section-row[data-section]), but these per-column .cell-*
+   tints override .bd-section-row td's flat background — higher specificity
+   (0,2,1) beats (0,1,1) — so the column ramp + focal-FY indigo stay visible. */
+.bd-group-row > .td-sticky {
+    background:   #f1f5f9 !important;            /* slate-100 — distinct from white item rows */
+    cursor:       pointer;
+    box-shadow:   inset 4px 0 0 var(--primary);  /* navy accent stripe on the left edge */
+}
+.bd-group-row > td.cell-now {
+    background: #dbeafe !important;              /* blue-100 (same as th-year-now) */
+}
+.bd-group-row > td.cell-requested {
+    background:   #c7d2fe !important;            /* indigo-200 (same as th-year-requested) */
+    border-left:  2px solid #a5b4fc !important;
+    border-right: 2px solid #a5b4fc !important;
+}
+.bd-group-row > td.cell-next {
+    background: #e2e8f0 !important;              /* slate-200 (same as th-year-next) */
+}
+.bd-group-row:hover > td {
+    filter: brightness(0.96);
+}
+/* Group chevron — a ›/⌄ text glyph (Step-2 convention), navy folder accent.
+   detail.js swaps the textContent on click; no rotation needed. */
+.bd-group-row .chevron {
+    display:      inline-block;
+    width:        14px;
+    margin-right: 6px;
+    text-align:   center;
+    color:        var(--primary);
+}
+
+/* ── Asset panel: collapsible account-code group row ──────────────────────
+   Replaces the old full-width bd-section-row for the asset panel only —
+   each group (10604001, 10605001, …) now reads as a clickable parent row
+   with aggregated CURRENT / REQUESTED / PROJECTION data cells.
+
+   Three-tier band hierarchy: year-header (darkest) > group-row (medium)
+   > item-row (lightest). The group-row palette deliberately mirrors the
+   sub-header band so the parent rows read as a "second header" tier — same
+   blue/indigo/grey ramp as the column tints above, just denser, so the
+   eye groups child items beneath their parent without confusing them with
+   the data cells. A navy stripe on the sticky col reinforces the hierarchy
+   marker as a folder-style accent. */
+.asset-group-row > td {
+    font-weight: 700;
+}
+.asset-group-row > .td-sticky {
+    background:   #f1f5f9 !important;       /* slate-100 — distinct from white item rows */
+    font-weight:  800;
+    color:        var(--primary);           /* navy */
+    cursor:       pointer;
+    box-shadow:   inset 4px 0 0 var(--primary);  /* navy accent stripe on the left edge */
+}
+
+/* Per-column tint overrides — match the th-sub-* band (one tier darker
+   than the .cell-* body band) so the column ramp stays continuous from
+   header → sub-header → group row → item row. */
+.asset-group-row > td.cell-now {
+    background: #dbeafe !important;          /* blue-100 (same as th-year-now) */
+}
+.asset-group-row > td.cell-requested {
+    background:   #c7d2fe !important;        /* indigo-200 (same as th-year-requested) */
+    border-left:  2px solid #a5b4fc !important;
+    border-right: 2px solid #a5b4fc !important;
+}
+.asset-group-row > td.cell-next {
+    background: #e2e8f0 !important;          /* slate-200 (same as th-year-next) */
+}
+
+/* Hover — slightly darker across all cells. brightness() composes with the
+   per-cell background, so the column ramp stays visible while the whole
+   row dims as one band. */
+.asset-group-row:hover > td {
+    filter: brightness(0.94);
+}
+
+.asset-group-row .chevron {
+    display:        inline-block;
+    width:          14px;
+    margin-right:   6px;
+    text-align:     center;
+    color:          var(--primary);
+    transition:     transform 0.15s ease;
+}
+
+/* Item rows (cat-row WITHOUT asset-group-row) inside the asset panel —
+   force the sticky col to pure white so the contrast between
+   slate-100 group rows and white item rows is unmistakable. The cell-*
+   tints on the data cells keep their column-ramp colours. */
+#assetTableBody tr.cat-row:not(.asset-group-row) > .td-sticky {
+    background:    #ffffff;
+    padding-left:  24px;                     /* indent under group row */
+    font-weight:   500;
+    color:         var(--text-primary);
+}
+
+/* ── Brain panel: collapsible contract-type group row ─────────────────────
+   Mirrors .asset-group-row above so the brain panel reads with the same
+   3-tier folder hierarchy (slate group rows → white item rows) and the same
+   blue/indigo/grey column ramp via the .cell-* tints. */
+.brain-group-row > td {
+    font-weight: 700;
+}
+.brain-group-row > .td-sticky {
+    background:   #f1f5f9 !important;       /* slate-100 — distinct from white item rows */
+    font-weight:  800;
+    color:        var(--primary);           /* navy */
+    cursor:       pointer;
+    box-shadow:   inset 4px 0 0 var(--primary);  /* navy accent stripe on the left edge */
+}
+.brain-group-row > td.cell-now {
+    background: #dbeafe !important;          /* blue-100 (same as th-year-now) */
+}
+.brain-group-row > td.cell-requested {
+    background:   #c7d2fe !important;        /* indigo-200 (same as th-year-requested) */
+    border-left:  2px solid #a5b4fc !important;
+    border-right: 2px solid #a5b4fc !important;
+}
+.brain-group-row > td.cell-next {
+    background: #e2e8f0 !important;          /* slate-200 (same as th-year-next) */
+}
+.brain-group-row:hover > td {
+    filter: brightness(0.94);
+}
+.brain-group-row .chevron {
+    display:        inline-block;
+    width:          14px;
+    margin-right:   6px;
+    text-align:     center;
+    color:          var(--primary);
+    transition:     transform 0.15s ease;
+}
+/* Item rows (cat-row WITHOUT brain-group-row) inside the brain panel — white
+   sticky col + indent so they read as children under the slate group row. */
+#brainTableBody tr.cat-row:not(.brain-group-row) > .td-sticky {
+    background:    #ffffff;
+    padding-left:  24px;
+    font-weight:   500;
+    color:         var(--text-primary);
+}
+
+/* Read-only lock indicator — shown in place of pen/trash buttons for
+   asset items that were loaded from the system (Oracle ASSETDETAIL or
+   the REQUEST_DETAIL rebuild path) rather than added this session via
+   the "เพิ่มรายการ" modal. Quiet styling so it reads as informational
+   rather than actionable. */
+.icon-btn-readonly {
+    display:         inline-flex;
+    align-items:     center;
+    justify-content: center;
+    width:           28px;
+    height:          28px;
+    color:           var(--text-secondary);
+    opacity:         0.5;
+    cursor:          not-allowed;
+}
+
+/* ────────────────────────────────────────────────────────────────────────
+   EXPANDED-ROW STICKY (Freeze panes) — Phase 1
+   ────────────────────────────────────────────────────────────────────────
+   When the user clicks an account row to reveal its 12 month-rows, the
+   account row freezes just under the table thead so it stays in view
+   while the user scrolls through the months. Asset / Brain panels add a
+   second freeze layer — the parent group-row sticks under the thead and
+   the item row sticks under the group-row.
+
+   Mechanic:
+     1. Toggle JS adds class `.expanded` to the row whose breakdown is
+        currently open (toggleBreakdown / brainToggleBreakdown /
+        assetToggleBreakdown / brainToggleGroup / assetToggleGroup).
+     2. CSS applies `position: sticky` to every <td> in `.expanded` rows.
+        (Sticky on <tr> isn't supported in all browsers; per-cell is.)
+     3. CSS sticky alone keeps the row stuck until the containing block
+        (the whole <tbody>) scrolls away — far past the row's own zone.
+        To release at the END of the row's zone (the last month-row of
+        the item, or the last visible descendant of the group), the JS
+        helper (`window._btStickyObserver`) uses IntersectionObserver to
+        add `.below-zone` once the zone-end leaves the viewport upward.
+        `.below-zone > td { position: static; }` opts out of sticky.
+   ──────────────────────────────────────────────────────────────────── */
+
+:root {
+    /* 2-row <thead> height ≈ 72px (year 40 + sub-header 32). The extra 8px
+       buffer gives a visible gap between the thead bottom and the frozen
+       cat-row so they don't look glued together. If you bump this, also
+       bump the matching rootMargin in wizard.js `btStickyAttach`. */
+    --bt-thead-h: 80px;
+    /* Group-row height in asset/brain panels (no buffer needed — the
+       cat-row sits right under the group-row visually with a 1px
+       border-bottom already separating them). */
+    --bt-group-h: 42px;
+}
+
+/* ── Main grid OPEX — single-layer sticky (account row only) ────────── */
+#tableBody tr.cat-row.expanded > td {
+    position:    sticky;
+    top:         var(--bt-thead-h);
+    z-index:     12;
+    background:  var(--surface);
+    box-shadow:  inset 0 -1px 0 var(--border);
+}
+
+/* ── Asset panel — Layer 1: group-row (account-code parent) ─────────── */
+#assetTableBody tr.asset-group-row.expanded > td {
+    position:    sticky;
+    top:         var(--bt-thead-h);
+    z-index:     14;
+    background:  var(--surface);
+    box-shadow:  inset 0 -1px 0 var(--border);
+}
+/* Asset panel — Layer 2: cat-row (item) — sits under the group-row, so
+   its sticky top = thead + group-row. The `:not(.asset-group-row)`
+   guard prevents Layer-1 selector from double-applying because asset
+   group-rows carry both `cat-row` and `asset-group-row` classes. */
+#assetTableBody tr.cat-row[data-acc]:not(.asset-group-row).expanded > td {
+    position:    sticky;
+    top:         calc(var(--bt-thead-h) + var(--bt-group-h));
+    z-index:     12;
+    background:  var(--surface);
+    box-shadow:  inset 0 -1px 0 var(--border);
+}
+
+/* ── Brain panel — Layer 1: brain-group-row ─────────────────────────── */
+#brainTableBody tr.brain-group-row.expanded > td {
+    position:    sticky;
+    top:         var(--bt-thead-h);
+    z-index:     14;
+    background:  var(--surface);
+    box-shadow:  inset 0 -1px 0 var(--border);
+}
+/* Brain panel — Layer 2: cat-row (item) — same nesting as asset. */
+#brainTableBody tr.cat-row[data-acc]:not(.brain-group-row).expanded > td {
+    position:    sticky;
+    top:         calc(var(--bt-thead-h) + var(--bt-group-h));
+    z-index:     12;
+    background:  var(--surface);
+    box-shadow:  inset 0 -1px 0 var(--border);
+}
+
+/* ── Detail page — bd-cat-row uses data-expanded attribute instead
+   of an `expanded` class. Single layer (Detail page tables show one
+   level: section header → bd-cat-row → month-row). */
+table.bt tr.bd-cat-row[data-expanded="true"] > td {
+    position:    sticky;
+    top:         var(--bt-thead-h);
+    z-index:     12;
+    background:  var(--surface);
+    box-shadow:  inset 0 -1px 0 var(--border);
+}
+
+/* ── below-zone opt-out — IntersectionObserver adds this class when the
+   row's zone-end (last month / last child) has scrolled above the
+   sticky line, so the sticky row releases instead of clinging to the
+   top forever. Matching both class- and attribute-based markers. */
+tr.cat-row.expanded.below-zone > td,
+tr.asset-group-row.expanded.below-zone > td,
+tr.brain-group-row.expanded.below-zone > td,
+tr.bd-cat-row[data-expanded="true"].below-zone > td {
+    position:    static !important;
+    box-shadow:  none !important;
+}
+

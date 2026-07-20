@@ -1,0 +1,584 @@
+@using Budget.Tips.Application.ViewModels.Department
+@model DepartmentGroupVm
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = Model.MapName;
+}
+
+<div class="bt-content">
+
+    <!-- ===== TempData notifications ===== -->
+    @if (TempData["Success"] is string successMsg)
+    {
+        <div class="dm-alert dm-alert--ok" role="alert">
+            <i class="fa-solid fa-circle-check"></i> @successMsg
+        </div>
+    }
+    @if (TempData["Error"] is string errorMsg)
+    {
+        <div class="dm-alert dm-alert--err" role="alert">
+            <i class="fa-solid fa-triangle-exclamation"></i> @errorMsg
+        </div>
+    }
+
+    <!-- ===== Back ===== -->
+    <div style="margin-bottom:12px">
+        <a href="@Url.Action("Index", "Departments")" class="bt-btn-secondary"
+           style="display:inline-flex;align-items:center;gap:6px">
+            <i class="fa-solid fa-arrow-left"></i> กลับ
+        </a>
+    </div>
+
+    <!-- ===== Group summary card ===== -->
+    <div class="card">
+        <div class="bt-card-header" style="flex-wrap:wrap;gap:12px">
+            <div>
+                <h2 class="bt-page-title" id="displayMapName">@Model.MapName</h2>
+                <div style="margin-top:4px;color:#64748b;font-size:.85rem">
+                    MAP ID: <strong>@Model.MapId</strong>
+                    &nbsp;·&nbsp;
+                    @if (Model.IsActive)
+                    {
+                        <span class="badge-active">ใช้งาน</span>
+                    }
+                    else
+                    {
+                        <span class="badge-inactive badge-inactive--warn">ปิดใช้งาน</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.LatestDeptCode))
+                    {
+                        <span style="margin-left:8px">รหัสล่าสุด: <strong>@Model.LatestDeptCode</strong></span>
+                    }
+                </div>
+                <div style="margin-top:4px;color:#94a3b8;font-size:.78rem">
+                    สร้างเมื่อ @Model.CreatedDate.ToString("dd/MM/yyyy")
+                    @if (!string.IsNullOrWhiteSpace(Model.CreatedBy))
+                    {<text> โดย @Model.CreatedBy</text>}
+                    @if (Model.UpdatedDate.HasValue)
+                    {
+                        <text>&nbsp;· แก้ไขล่าสุด @Model.UpdatedDate.Value.ToString("dd/MM/yyyy")</text>
+                        @if (!string.IsNullOrWhiteSpace(Model.UpdatedBy))
+                        {<text> โดย @Model.UpdatedBy</text>}
+                    }
+                </div>
+            </div>
+
+            <div class="bt-card-actions" style="flex-wrap:wrap">
+                <!-- IS_ACTIVE toggle -->
+                @if (Model.IsActive)
+                {
+                    @* Hidden form — submitted by JS after SweetAlert confirmation *@
+                    <form method="post" action="@Url.Action("SetDepartmentActive", "Departments")"
+                          id="frmDeactivate" style="display:none">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="mapId"    value="@Model.MapId" />
+                        <input type="hidden" name="isActive" value="false" />
+                    </form>
+
+                    <button type="button" class="btn-deactivate" id="btnDeactivate">
+                        <i class="fa-solid fa-ban"></i> ปิดใช้งานแผนก
+                    </button>
+                }
+                else
+                {
+                    <form method="post" action="@Url.Action("SetDepartmentActive", "Departments")" style="display:inline">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="mapId"    value="@Model.MapId" />
+                        <input type="hidden" name="isActive" value="true" />
+                        <button type="submit" class="btn-activate">
+                            <i class="fa-solid fa-circle-check"></i> เปิดใช้งานแผนก
+                        </button>
+                    </form>
+                }
+
+                <!-- Add dept code (Case B shortcut) -->
+                <button class="bt-btn-primary" id="btnOpenAddCode" type="button">
+                    <i class="fa-solid fa-plus"></i>&nbsp;เพิ่มรหัสแผนก
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Empty-group warning ===== -->
+    @if (Model.DtlHistory.Count == 0)
+    {
+        <div class="dm-alert dm-alert--warn" style="margin-top:12px" role="alert">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            แผนกนี้ไม่มีรหัสแผนก (DEPT_CODE) เหลืออยู่ พิจารณาปิดใช้งานหากไม่ต้องการแล้ว
+        </div>
+    }
+
+    <!-- ===== DEPT_CODE history card ===== -->
+    <div class="card" style="margin-top:12px">
+        <div class="bt-card-header">
+            <h2 class="bt-page-title">ประวัติรหัสแผนก</h2>
+            <span style="background:#f1f5f9;color:#64748b;font-size:.78rem;font-weight:600;padding:2px 10px;border-radius:999px">@Model.DtlHistory.Count รายการ</span>
+        </div>
+
+        @if (Model.DtlHistory.Count == 0)
+        {
+            <div style="padding:32px;text-align:center;color:#94a3b8">
+                <i class="fa-solid fa-folder-open" style="font-size:2rem;margin-bottom:8px"></i>
+                <p>ยังไม่มีรหัสแผนก</p>
+            </div>
+        }
+        else
+        {
+            <table class="bt-table sortable" id="tblDtlHistory">
+                <thead>
+                    <tr>
+                        <th style="width:60px">DTL ID</th>
+                        <th class="no-sort" style="width:60px;text-align:center">หลัก</th>
+                        <th style="width:130px">รหัสแผนก</th>
+                        <th style="width:220px">ชื่อแผนก</th>
+                        <th style="width:120px">วันที่เริ่มใช้</th>
+                        <th style="width:120px">วันที่สิ้นสุด</th>
+                        <th style="width:80px;text-align:center">สถานะ</th>
+                        <th style="width:100px">สร้างโดย</th>
+                        <th class="no-sort" style="width:160px;text-align:left;padding-left:16px">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var dtl in Model.DtlHistory.OrderByDescending(d => d.EffectiveStart))
+                    {
+                        var isPrimary    = dtl.DeptCode == Model.LatestDeptCode;
+                        var effStartIso  = dtl.EffectiveStart.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                        var effEndIso    = dtl.EffectiveEnd.Year >= 9999
+                                              ? "9999-12-31"
+                                              : dtl.EffectiveEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                        <tr>
+                            <td style="color:#94a3b8;font-size:.8rem">@dtl.MapDtlId</td>
+                            <td style="text-align:center">
+                                @if (isPrimary)
+                                {
+                                    <span class="badge-primary-code">หลัก</span>
+                                }
+                            </td>
+                            <td><div style="font-weight:600;letter-spacing:.02em">@dtl.DeptCode</div></td>
+                            <td style="color:#374151;font-size:.8rem;max-width:220px">
+                                @if (!string.IsNullOrWhiteSpace(dtl.DepartmentName))
+                                {
+                                    @dtl.DepartmentName
+                                }
+                                else
+                                {
+                                    <span>@Model.MapName</span>
+                                    <div style="font-size:.72rem;color:#94a3b8;margin-top:2px">
+                                        (ชื่อกลุ่ม — ไม่มีข้อมูลใน master)
+                                    </div>
+                                }
+                            </td>
+                            <td>@dtl.EffectiveStart.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                @if (dtl.EffectiveEnd.Year >= 9999)
+                                {<span style="color:#94a3b8">—</span>}
+                                else
+                                {@dtl.EffectiveEnd.ToString("dd/MM/yyyy")}
+                            </td>
+                            <td style="text-align:center">
+                                @if (dtl.IsActive)
+                                {<span class="badge-active">ใช้งาน</span>}
+                                else
+                                {<span class="badge-inactive">ปิดใช้งาน</span>}
+                            </td>
+                            <td style="font-size:.82rem;color:#64748b">@(dtl.CreatedBy ?? "—")</td>
+                            <td style="text-align:center">
+                                <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">
+                                    @* "แก้ไข" — always shown, amber outline *@
+                                    <button class="btn-edit-dtl"
+                                            type="button"
+                                            data-dtl-id="@dtl.MapDtlId"
+                                            data-dept-code="@dtl.DeptCode"
+                                            data-dept-name="@(dtl.DepartmentName ?? Model.MapName)"
+                                            data-eff-start="@effStartIso"
+                                            data-eff-end="@effEndIso">
+                                        <i class="fa-solid fa-pen" style="font-size:.7rem"></i>&nbsp;แก้ไข
+                                    </button>
+                                    @* "ตั้งเป็นหลัก" — only on non-primary rows *@
+                                    @if (!isPrimary)
+                                    {
+                                        <form method="post" action="@Url.Action("SetPrimaryDeptCode", "Departments")"
+                                              style="display:inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="mapId" value="@Model.MapId" />
+                                            <input type="hidden" name="dtlId" value="@dtl.MapDtlId" />
+                                            <button type="submit" class="btn-set-primary">
+                                                ตั้งเป็นหลัก
+                                            </button>
+                                        </form>
+                                    }
+                                    @* "ย้ายไปแผนกอื่น" — always shown, grey outline *@
+                                    <button class="btn-reassign"
+                                            type="button"
+                                            data-dtl-id="@dtl.MapDtlId"
+                                            data-dept-code="@dtl.DeptCode">
+                                        ย้ายไปแผนกอื่น
+                                    </button>
+                                    @* "ปิดใช้งานรหัส" / "เปิดใช้งานรหัส" — most destructive, last *@
+                                    @if (dtl.IsActive)
+                                    {
+                                        if (!isPrimary)
+                                        {
+                                            @* Hidden form submitted by JS after SweetAlert confirm *@
+                                            <form method="post" action="@Url.Action("SetDeptCodeActive", "Departments")"
+                                                  id="frmDeactivateDtl-@dtl.MapDtlId" style="display:none">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="dtlId"    value="@dtl.MapDtlId" />
+                                                <input type="hidden" name="mapId"    value="@Model.MapId" />
+                                                <input type="hidden" name="isActive" value="false" />
+                                            </form>
+                                            <button type="button" class="btn-deactivate-dtl"
+                                                    data-dtl-id="@dtl.MapDtlId"
+                                                    data-dept-code="@dtl.DeptCode">
+                                                ปิดใช้งานรหัส
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            @* Primary row — disabled with tooltip *@
+                                            <button type="button" class="btn-deactivate-dtl" disabled
+                                                    title="ต้องตั้งโค้ดอื่นเป็นหลักก่อน">
+                                                ปิดใช้งานรหัส
+                                            </button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        @* Inactive — direct POST, no confirmation *@
+                                        <form method="post" action="@Url.Action("SetDeptCodeActive", "Departments")"
+                                              style="display:inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="dtlId"    value="@dtl.MapDtlId" />
+                                            <input type="hidden" name="mapId"    value="@Model.MapId" />
+                                            <input type="hidden" name="isActive" value="true" />
+                                            <button type="submit" class="btn-activate-dtl">
+                                                เปิดใช้งานรหัส
+                                            </button>
+                                        </form>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+
+</div><!-- /bt-content -->
+
+
+<!-- ═══════════════════════════════════════════════════
+     Modal: เพิ่มรหัสแผนก (Case B shortcut)
+     ═══════════════════════════════════════════════════ -->
+<div id="modalAddCode" class="dm-modal" role="dialog" aria-modal="true" hidden>
+    <div class="dm-modal-box">
+        <div class="dm-modal-head">
+            <span class="dm-modal-title">เพิ่มรหัสแผนก</span>
+            <button class="dm-modal-close" id="btnCloseAddCode" type="button">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div class="dm-modal-body">
+            <p style="font-size:.85rem;color:#64748b;margin-bottom:12px">
+                เพิ่มรหัสแผนกใหม่ให้กับ <strong>@Model.MapName</strong> (MAP ID: @Model.MapId)
+            </p>
+            <div class="bt-field">
+                <label for="addMapName">ชื่อแผนก <span class="req">*</span></label>
+                <input id="addMapName" class="bt-input w-full" type="text"
+                       maxlength="200" value="@Model.MapName" />
+                <div class="dm-field-err" id="errAddMapName"></div>
+            </div>
+            <div class="bt-field" style="margin-top:12px">
+                <label for="addDeptCode">รหัสแผนกใหม่ <span class="req">*</span></label>
+                <input id="addDeptCode" class="bt-input w-full" type="text"
+                       maxlength="50" placeholder="เช่น BPMN001 (A–Z, a–z, 0–9 เท่านั้น)" />
+                <div class="dm-field-err" id="errAddDeptCode"></div>
+            </div>
+            <div class="dm-modal-err" id="errAddGlobal" hidden></div>
+        </div>
+        <div class="dm-modal-foot">
+            <div style="flex:1"></div>
+            <button class="bt-btn-secondary" id="btnCancelAddCode" type="button">ยกเลิก</button>
+            <button class="bt-btn-primary"   id="btnSaveAddCode"   type="button">บันทึก</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     Modal: ย้าย DEPT_CODE ไปแผนกอื่น (Reassign)
+     Submission: traditional HTML form POST
+     ═══════════════════════════════════════════════════ -->
+<div id="modalReassign" class="dm-modal" role="dialog" aria-modal="true" hidden>
+    <div class="dm-modal-box">
+        <div class="dm-modal-head">
+            <span class="dm-modal-title">
+                ย้าย <strong id="reassignCodeLabel">—</strong> ไปแผนกอื่น
+            </span>
+            <button class="dm-modal-close" id="btnCloseReassign" type="button">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <form method="post" action="@Url.Action("ReassignDeptCode", "Departments")" id="frmReassign">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="dtlId" id="reassignDtlId" value="" />
+
+            <div class="dm-modal-body">
+                <div class="bt-field">
+                    <label for="selectReassignTarget">
+                        แผนกปลายทาง <span class="req">*</span>
+                    </label>
+                    <select id="selectReassignTarget" name="targetMapId"
+                            class="bt-input w-full bt-select">
+                        <option value="">— กำลังโหลด… —</option>
+                    </select>
+                    <div class="dm-field-err" id="errReassignTarget"></div>
+                </div>
+                <div class="dm-modal-err" id="errReassignGlobal" hidden></div>
+            </div>
+
+            <div class="dm-modal-foot">
+                <div style="flex:1"></div>
+                <button type="button" class="bt-btn-secondary" id="btnCancelReassign">ยกเลิก</button>
+                <button type="submit" class="bt-btn-primary"   id="btnSaveReassign">ย้าย</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     Modal: แก้ไขรหัสแผนก (per DTL row)
+     Submission: traditional HTML form POST
+     ═══════════════════════════════════════════════════ -->
+<div id="modalEditDtl" class="dm-modal" role="dialog" aria-modal="true" hidden>
+    <div class="dm-modal-box">
+        <div class="dm-modal-head">
+            <span class="dm-modal-title">
+                แก้ไขรหัสแผนก — <strong id="editDtlCodeLabel">—</strong>
+            </span>
+            <button class="dm-modal-close" id="btnCloseEditDtl" type="button">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <form method="post" action="@Url.Action("EditDeptCode", "Departments")" id="frmEditDtl">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="dtlId" id="editDtlId" value="" />
+            <input type="hidden" name="mapId" value="@Model.MapId" />
+
+            <div class="dm-modal-body">
+                <div class="bt-field">
+                    <label for="editDtlCode">รหัสแผนก <span class="req">*</span></label>
+                    <input id="editDtlCode" name="deptCode" class="bt-input w-full" type="text"
+                           maxlength="50" placeholder="เช่น BPMN001 (A–Z, a–z, 0–9)" />
+                    <div class="dm-field-err" id="errEditDtlCode"></div>
+                </div>
+                <div class="bt-field" style="margin-top:12px">
+                    <label for="editDtlName">ชื่อแผนก <span class="req">*</span></label>
+                    <input id="editDtlName" name="deptName" class="bt-input w-full" type="text"
+                           maxlength="200" />
+                    <div class="dm-field-err" id="errEditDtlName"></div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
+                    <div class="bt-field">
+                        <label for="editDtlStart">วันที่เริ่มใช้ <span class="req">*</span></label>
+                        <input id="editDtlStart" name="effectiveStart" class="bt-input w-full"
+                               type="date" required />
+                        <div class="dm-field-err" id="errEditDtlStart"></div>
+                    </div>
+                    <div class="bt-field">
+                        <label for="editDtlEnd">วันที่สิ้นสุด <span class="req">*</span></label>
+                        <input id="editDtlEnd" name="effectiveEnd" class="bt-input w-full"
+                               type="date" required />
+                        <div class="dm-field-err" id="errEditDtlEnd"></div>
+                    </div>
+                </div>
+                <div class="dm-modal-err" id="errEditDtlGlobal" hidden></div>
+            </div>
+
+            <div class="dm-modal-foot">
+                <div style="flex:1"></div>
+                <button type="button" class="bt-btn-secondary" id="btnCancelEditDtl">ยกเลิก</button>
+                <button type="submit" class="bt-btn-primary"   id="btnSaveEditDtl">บันทึก</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="modalOverlay" class="dm-overlay" hidden></div>
+
+
+@section Styles {
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" />
+    <style>
+        .dm-overlay { position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000; }
+        .dm-modal   { position:fixed;inset:0;display:flex;align-items:center;
+                      justify-content:center;z-index:1001;padding:16px; }
+        .dm-modal-box { background:#fff;border-radius:10px;width:100%;max-width:480px;
+                        box-shadow:0 8px 32px rgba(0,0,0,.18);overflow:hidden; }
+        .dm-modal-head { display:flex;align-items:center;justify-content:space-between;
+                         padding:16px 20px;border-bottom:1px solid #e5e7eb; }
+        .dm-modal-title { font-weight:600;font-size:1rem; }
+        .dm-modal-close { background:none;border:none;cursor:pointer;color:#6b7280;
+                          padding:4px 6px;border-radius:4px; }
+        .dm-modal-close:hover { background:#f3f4f6; }
+        .dm-modal-body { padding:20px; }
+        .dm-modal-foot { padding:12px 20px;border-top:1px solid #e5e7eb;
+                         display:flex;align-items:center;gap:8px; }
+        .dm-field-err { color:#dc2626;font-size:.78rem;margin-top:4px;min-height:1rem; }
+        .dm-modal-err { margin-top:12px;padding:10px 14px;background:#fef2f2;
+                        border:1px solid #fecaca;border-radius:6px;
+                        color:#dc2626;font-size:.85rem; }
+        .req { color:#dc2626; }
+        /* status badges */
+        .badge-active         { background:#dcfce7;color:#16a34a;padding:2px 8px;
+                                border-radius:999px;font-size:.78rem;font-weight:600; }
+        .badge-inactive       { background:#f1f5f9;color:#64748b;padding:2px 8px;
+                                border-radius:999px;font-size:.78rem;font-weight:600; }
+        .badge-inactive--warn { background:#fee2e2;color:#991b1b; }  /* when group is inactive */
+        /* alert banners */
+        .dm-alert { display:flex;align-items:center;gap:8px;padding:10px 14px;
+                    border-radius:8px;margin-bottom:12px;font-size:.88rem; }
+        .dm-alert--ok   { background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d; }
+        .dm-alert--err  { background:#fef2f2;border:1px solid #fecaca;color:#dc2626; }
+        .dm-alert--warn { background:#fffbeb;border:1px solid #fde68a;color:#92400e; }
+        /* Force hidden attribute to win over display:flex on modal elements */
+        .dm-modal[hidden], .dm-overlay[hidden] { display: none !important; }
+        /* "หลัก" badge next to the primary DEPT_CODE */
+        .badge-primary-code {
+            background:#eff6ff;color:#2563eb;padding:1px 7px;
+            border-radius:999px;font-size:.72rem;font-weight:600;
+            margin-left:6px;vertical-align:middle; }
+        /* "ตั้งเป็นหลัก" button — blue outline */
+        .btn-set-primary {
+            display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+            border:1.5px solid #2563eb;background:transparent;color:#2563eb;
+            border-radius:6px;cursor:pointer;transition:background .15s; }
+        .btn-set-primary:hover { background:#eff6ff; }
+        /* "ย้ายไปแผนกอื่น" button — grey outline */
+        .btn-reassign {
+            display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+            border:1.5px solid #94a3b8;background:transparent;color:#64748b;
+            border-radius:6px;cursor:pointer;transition:background .15s,border-color .15s; }
+        .btn-reassign:hover { background:#f1f5f9;border-color:#64748b; }
+        /* ── #tblDtlHistory scoped layout ── */
+        #tblDtlHistory th,
+        #tblDtlHistory td { padding:14px 16px;vertical-align:middle; }
+        #tblDtlHistory tbody tr { border-top:1px solid #f1f5f9; }
+        #tblDtlHistory tbody tr:first-child { border-top:none; }
+        #tblDtlHistory tbody tr:hover { background:#f8fafc; }
+        #tblDtlHistory td:first-child {
+            color:#cbd5e1;font-size:.78rem;font-variant-numeric:tabular-nums; }
+        #tblDtlHistory td:last-child { text-align:left; }
+        /* "แก้ไข" per-DTL button — amber/yellow outline */
+        .btn-edit-dtl {
+            display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+            border:1.5px solid #d97706;background:transparent;color:#b45309;
+            border-radius:6px;cursor:pointer;transition:background .15s,border-color .15s; }
+        .btn-edit-dtl:hover { background:#fffbeb;border-color:#b45309; }
+        /* "ปิดใช้งานรหัส" — red outline */
+        .btn-deactivate-dtl {
+            display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+            border:1.5px solid #dc2626;background:transparent;color:#dc2626;
+            border-radius:6px;cursor:pointer;transition:background .15s; }
+        .btn-deactivate-dtl:hover:not(:disabled) { background:#fef2f2; }
+        .btn-deactivate-dtl:disabled {
+            border-color:#cbd5e1;color:#cbd5e1;cursor:not-allowed;background:transparent; }
+        /* "เปิดใช้งานรหัส" — green outline */
+        .btn-activate-dtl {
+            display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+            border:1.5px solid #16a34a;background:transparent;color:#16a34a;
+            border-radius:6px;cursor:pointer;transition:background .15s; }
+        .btn-activate-dtl:hover { background:#f0fdf4; }
+        /* Equal-width action buttons */
+        .btn-set-primary,
+        .btn-reassign,
+        .btn-edit-dtl,
+        .btn-deactivate-dtl,
+        .btn-activate-dtl { width:120px;justify-content:center; }
+        /* ── Detail page header action buttons ── */
+        .btn-deactivate {
+            display:inline-flex;align-items:center;gap:6px;
+            padding:8px 16px;border-radius:8px;font-size:.88rem;font-weight:500;
+            cursor:pointer;border:none;background:#dc2626;color:#fff;
+            transition:background .15s; }
+        .btn-deactivate:hover { background:#b91c1c; }
+        .btn-activate {
+            display:inline-flex;align-items:center;gap:6px;
+            padding:8px 16px;border-radius:8px;font-size:.88rem;font-weight:500;
+            cursor:pointer;border:none;background:#16a34a;color:#fff;
+            transition:background .15s; }
+        .btn-activate:hover { background:#15803d; }
+    </style>
+}
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js">
+    </script>
+    <script>
+        window.deptMapId = @Model.MapId;
+    </script>
+    <script src="~/js/pages/department/dept-detail.js" asp-append-version="true"></script>
+    <script>
+    (function () {
+        // Delegated handler for per-DTL-row "ปิดใช้งานรหัส" buttons
+        document.addEventListener('click', function (e) {
+            var btn = e.target.closest('.btn-deactivate-dtl');
+            if (!btn || btn.disabled) return;
+            var dtlId    = btn.dataset.dtlId;
+            var deptCode = btn.dataset.deptCode;
+            Swal.fire({
+                title: 'ปิดใช้งานรหัส?',
+                html:  'รหัส <strong>' + deptCode + '</strong> จะถูกปิดใช้งาน<br>' +
+                       '<span style="color:#64748b;font-size:.88rem">' +
+                       'แถวประวัติยังคงอยู่ในระบบ และสามารถเปิดใช้งานใหม่ได้ในภายหลัง</span>',
+                icon:  'warning',
+                iconColor: '#f59e0b',
+                showCancelButton:   true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor:  '#64748b',
+                confirmButtonText:  'ปิดใช้งาน',
+                cancelButtonText:   'ยกเลิก',
+                reverseButtons: true,
+                focusCancel:    true
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    document.getElementById('frmDeactivateDtl-' + dtlId).submit();
+                }
+            });
+        });
+    })();
+
+    (function () {
+        var btnDeactivate = document.getElementById('btnDeactivate');
+        if (!btnDeactivate) return;   // page is in "inactive" state — button not rendered
+
+        var mapName = @Html.Raw(
+            System.Text.Json.JsonSerializer.Serialize(Model.MapName));
+
+        btnDeactivate.addEventListener('click', function () {
+            Swal.fire({
+                title: 'ปิดใช้งานแผนก?',
+                html:  'แผนก <strong>' + mapName + '</strong> จะถูกปิดใช้งาน<br>' +
+                       '<span style="color:#64748b;font-size:.88rem">' +
+                       'รหัสแผนกและประวัติทั้งหมดยังคงอยู่ในระบบ</span>',
+                icon:  'warning',
+                iconColor: '#f59e0b',
+                showCancelButton:  true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor:  '#64748b',
+                confirmButtonText:  '<i class="fa-solid fa-ban"></i> ปิดใช้งาน',
+                cancelButtonText:   'ยกเลิก',
+                reverseButtons: true,
+                focusCancel:    true
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    document.getElementById('frmDeactivate').submit();
+                }
+            });
+        });
+    })();
+    </script>
+}

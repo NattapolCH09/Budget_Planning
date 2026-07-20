@@ -1,0 +1,13 @@
+﻿@model Guid
+@{
+    Layout = "_Layout";
+}
+<div class="card">
+    <h2 style="margin:0">รายละเอียดคำขอ</h2>
+    <div class="text-muted">ID: @Model</div>
+    <div style="margin-top:12px"><a class="bt-btn" href="@Url.Action("Index", "Budget")"><i class="fa-solid fa-arrow-left"></i></a></div>
+</div>
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/pages/setting/setting.css" asp-append-version="true" />
+}

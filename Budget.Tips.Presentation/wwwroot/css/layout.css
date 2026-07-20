@@ -1,0 +1,31 @@
+﻿/* ================= Layout ================= */
+.bt-layout {
+    --sidebar-width: var(--sidebar-collapsed);
+    display: grid;
+    grid-template-columns: var(--sidebar-width) 1fr;
+    min-height: 100dvh;
+    transition: grid-template-columns .22s ease;
+}
+
+    .bt-layout.is-expanded {
+        --sidebar-width: var(--sidebar-expanded);
+    }
+
+.bt-layout-sidebar {
+    background: linear-gradient(90deg, var(--dark) 0, var(--dark) calc(100% - 10px), #00124d 100%);
+    color: var(--panel-ink);
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    align-self: start;
+    overflow: hidden;
+}
+
+.bt-layout-main {
+    display: flex;
+    flex-direction: column;
+}
+
+.bt-content {
+    padding: 20px;
+}

@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build *)",
+      "Bash(dotnet restore *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "Write-Output '{\"systemMessage\":\"⚠ Session mode: Review + Prompt only — ห้ามแก้ code โดยตรง ยกเว้น user บอก ทำเลย\"}'",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,91 @@
+﻿<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8" />
+    <title>@(ViewData["Title"] ?? "Budget.Tips")</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback" />
+    <link rel="stylesheet" href="~/Content/plugins/fontawesome-free/css/all.min.css" asp-append-version="true" />
+    <!-- ใน <head> -->
+    <link rel="stylesheet" href="~/lib/flatpickr/flatpickr.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/flatpickr-be.css" asp-append-version="true" />
+
+
+
+    <script>
+        // ตั้งสถานะเริ่มจาก localStorage ก่อน DOM แสดงผล ลดอาการกระพริบ
+        (function () {
+          try {
+            var state = localStorage.getItem('bt.sidebar');
+            if (state === 'expanded') {
+              document.documentElement.classList.add('bt-expanded-root');
+            }
+          } catch { }
+        })();
+    </script>
+    <style>
+        /* ถ้า root บอก expanded ให้ layout เริ่มแบบกว้าง */
+        .bt-expanded-root .bt-layout {
+            --sidebar-width: var(--sidebar-expanded);
+        }
+
+        .bt-expanded-root .bt-layout {
+        }
+    </style>
+</head>
+<body>
+    <div class="bt-layout" id="bt-layout">
+        <div class="bt-layout-sidebar">
+            @await Component.InvokeAsync("Sidebar")
+        </div>
+        <div class="bt-layout-main">
+            @await Component.InvokeAsync("Navbar")
+            <main class="bt-content">
+                @RenderBody()
+
+                <!-- ตัวอย่างการ์ดทดสอบสี -->
+                @* <div class="card" style="margin-top:16px">
+                <h3><span class="hilite">Budget.Tips</span> Theme</h3>
+                <p>Primary #fbde14, Accent #1e3b92</p>
+                </div> *@
+            </main>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+          var layout = document.getElementById('bt-layout');
+          var btn;
+          // หาปุ่มหลัง navbar โหลดแล้ว
+          document.addEventListener('DOMContentLoaded', function () {
+            btn = document.getElementById('bt-toggle');
+            if (!btn || !layout) return;
+
+            // กำหนดสถานะเริ่ม (จาก root class)
+            var expanded = document.documentElement.classList.contains('bt-expanded-root');
+            if (expanded) layout.classList.add('is-expanded');
+
+            btn.addEventListener('click', function () {
+              var isExpanded = layout.classList.toggle('is-expanded');
+              try {
+                localStorage.setItem('bt.sidebar', isExpanded ? 'expanded' : 'collapsed');
+                // sync root class เพื่อป้องกัน FOUC เมื่อโหลดครั้งต่อไป
+                document.documentElement.classList.toggle('bt-expanded-root', isExpanded);
+              } catch { }
+            }, false);
+          });
+        })();
+    </script>
+
+    @RenderSection("Scripts", required: false)
+</body>
+
+<!-- ก่อนปิด </body> -->
+<script src="~/lib/flatpickr/flatpickr.min.js" asp-append-version="true"></script>
+<script src="~/lib/flatpickr/l10n/th.js" asp-append-version="true"></script>
+
+<script src="~/js/date-era.js" asp-append-version="true"></script>
+<script src="~/js/thai-be-datepicker.js" asp-append-version="true"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+</html>

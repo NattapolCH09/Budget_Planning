@@ -1,0 +1,103 @@
+@{
+    ViewData["Title"] = "จัดการสิทธิผู้ตรวจสอบ";
+    Layout = "_Layout";
+}
+
+<div class="bt-content">
+
+<!-- Filter Card -->
+<div class="card" role="region" aria-label="ตัวกรอง">
+    <div class="bt-card-header">
+        <h2 class="bt-page-title">ค้นหา</h2>
+    </div>
+
+    <form id="frmFilter" class="bt-form" onsubmit="return false;">
+        <div class="bt-form__grid">
+            <div class="bt-field">
+                <label for="fUser">ชื่อ / อีเมลผู้ตรวจสอบ</label>
+                <input id="fUser" class="bt-input" type="text" placeholder="ชื่อหรืออีเมล" autocomplete="off" />
+            </div>
+
+            <div class="bt-field">
+                <label for="fDept">แผนก</label>
+                <select id="fDept" class="bt-input bt-select w-full"></select>
+            </div>
+
+            <div class="bt-field">
+                <label for="fYear">ปีงบประมาณ</label>
+                <select id="fYear" class="bt-input bt-select w-full"></select>
+            </div>
+        </div>
+
+        <div class="bt-form__footer">
+            <button id="btnSearch" class="bt-btn-secondary" type="button" style="min-width:120px; height:38px;">
+                <i class="fa-solid fa-magnifying-glass"></i><span>&nbsp;ค้นหา</span>
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Table Card -->
+<div class="card" style="margin-top:12px">
+    <div class="bt-card-header">
+        <h2 class="bt-page-title">จัดการสิทธิผู้ตรวจสอบ</h2>
+        <div class="bt-card-actions">
+            <div class="bt-field bt-search-inline">
+                <div class="bt-input-icon">
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                    <input id="fQ" class="bt-input" type="text" placeholder="ค้นหาผู้ตรวจสอบ" autocomplete="off" oninput="applyLocalFilter()" />
+                    <button id="btnClearQ" class="bt-clear" type="button" title="ล้างคำค้น" aria-label="ล้างคำค้น">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+
+            <button class="bt-btn-primary" onclick="location.href='@Url.Action("Detail", "AuditorPermissions")'">
+                <i class="fa-solid fa-plus"></i><span>&nbsp;เพิ่มผู้ตรวจสอบ</span>
+            </button>
+        </div>
+    </div>
+
+    <table class="bt-table sortable">
+        <thead>
+            <tr>
+                <th>ชื่อผู้ตรวจสอบ</th>
+                <th>อีเมล</th>
+                <th>แผนกที่ดูแล</th>
+                <th style="width:130px;text-align:center">ปีงบประมาณ</th>
+                <th style="width:130px;text-align:center">สิทธิ์</th>
+                <th style="width:110px">สถานะ</th>
+                <th class="no-sort" style="width:100px;text-align:center">จัดการ</th>
+            </tr>
+        </thead>
+        <tbody id="tbBody"></tbody>
+    </table>
+
+    <div class="bt-table-footer" role="navigation" aria-label="แบ่งหน้า">
+        <div class="bt-page-info" id="pageInfo">แสดง 0–0 จาก 0 รายการ</div>
+
+        <div class="bt-pagination">
+            <button class="bt-page-btn" id="btnFirst" title="หน้าแรก" aria-label="หน้าแรก">«</button>
+            <button class="bt-page-btn" id="btnPrev" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button>
+            <div class="bt-page-numbers" id="pageNumbers"></div>
+            <button class="bt-page-btn" id="btnNext" title="ถัดไป" aria-label="ถัดไป">›</button>
+            <button class="bt-page-btn" id="btnLast" title="หน้าสุดท้าย" aria-label="หน้าสุดท้าย">»</button>
+
+            <div class="bt-page-size" style="display:flex; align-items:center; gap:6px; margin-left:8px;">
+                <label for="pageSize">ต่อหน้า</label>
+                <select id="pageSize" class="bt-input bt-select">
+                    <option>10</option>
+                    <option>20</option>
+                    <option>50</option>
+                    <option>100</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/pages/auditor/auditor-index.js" asp-append-version="true"></script>
+}
+
+</div>@* /bt-content *@

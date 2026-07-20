@@ -1,0 +1,831 @@
+﻿/* =========================================================
+   Budget Overview Page
+   Scoped under .budget-overview-page
+   ========================================================= */
+.bo-summary-grid {
+    padding-bottom: 8px;
+    /*border-bottom: 1px solid var(--border);*/
+}
+
+.budget-overview-page {
+    padding: 20px;
+}
+
+    .budget-overview-page .bo-main-card {
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xl);
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        box-shadow: var(--shadow-sm);
+    }
+
+    .budget-overview-page .bo-container {
+        max-width: 1440px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .budget-overview-page .bo-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 16px;
+        flex-wrap: wrap;
+    }
+
+    .budget-overview-page .bo-breadcrumb {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--text-secondary);
+        margin-bottom: 6px;
+    }
+
+        .budget-overview-page .bo-breadcrumb a {
+            color: var(--primary);
+            text-decoration: none;
+        }
+
+    .budget-overview-page .bo-title {
+        font-size: 28px;
+        font-weight: 800;
+        color: var(--text-primary);
+        margin: 0;
+        line-height: 1.2;
+    }
+
+    .budget-overview-page .bo-subtitle {
+        margin-top: 6px;
+        font-size: 13px;
+        color: var(--text-secondary);
+    }
+
+    .budget-overview-page .bo-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    /* ── Send / Update to Account (Drafter bulk submit) ───────────── */
+    .budget-overview-page .bo-send-account {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 18px;
+        border: none;
+        border-radius: 8px;
+        background: var(--primary);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: filter .15s, box-shadow .15s, transform .05s;
+    }
+
+    .budget-overview-page .bo-send-account:hover {
+        filter: brightness(1.08);
+        box-shadow: 0 4px 12px var(--primary-20);
+    }
+
+    .budget-overview-page .bo-send-account:active {
+        transform: translateY(1px);
+    }
+
+    .budget-overview-page .bo-send-account:disabled {
+        opacity: .6;
+        cursor: default;
+        box-shadow: none;
+    }
+
+    .budget-overview-page .bo-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-sm);
+        overflow: hidden;
+    }
+
+    .budget-overview-page .bo-card-head {
+        padding: 18px 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--primary-03);
+    }
+
+        .budget-overview-page .bo-card-head h2 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .budget-overview-page .bo-card-head p {
+            margin: 6px 0 0;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+    .budget-overview-page .bo-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(160px, 1fr));
+        gap: 12px;
+    }
+
+    /* Editing — pill เล็กๆ (ตั้งใจให้ต่างจากการ์ด KPI): subset ของ To Account ที่กำลังแก้ไข */
+    .budget-overview-page .bo-editing-strip {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+    }
+    .budget-overview-page .bo-editing-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px 6px 11px;
+        border-radius: 999px;
+        background: #fff7ed;            /* amber-50 */
+        border: 1px solid #fcd9a8;      /* amber-200 */
+        color: #92400e;                 /* amber-800 */
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background .12s, box-shadow .12s, transform .05s;
+    }
+    .budget-overview-page .bo-editing-pill:hover {
+        background: #ffedd5;            /* amber-100 */
+        box-shadow: 0 2px 8px rgba(245, 158, 11, 0.18);
+    }
+    .budget-overview-page .bo-editing-pill:active { transform: translateY(1px); }
+    .budget-overview-page .bo-editing-pill .bo-editing-count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: #f59e0b;            /* amber-500 */
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    .budget-overview-page .bo-editing-note {
+        font-size: 12px;
+        color: var(--text-muted);
+    }
+
+    /* ขอแก้ไข (Revise) pill — shares .bo-editing-pill's box model, overrides to a distinct
+       orange (not amber) so it's never confused with the Editing pill it sits beside. */
+    .budget-overview-page .bo-revise-pill {
+        background: #fff7ed;            /* orange-50 */
+        border: 1px solid #fdba74;      /* orange-300 */
+        color: #9a3412;                 /* orange-800 */
+    }
+    .budget-overview-page .bo-revise-pill:hover {
+        background: #ffedd5;            /* orange-100 */
+        box-shadow: 0 2px 8px rgba(234, 88, 12, 0.18);
+    }
+    .budget-overview-page .bo-revise-pill .bo-editing-count {
+        background: #ea580c;            /* orange-600 */
+    }
+
+    .budget-overview-page .bo-summary-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-sm);
+        padding: 16px;
+    }
+
+    .budget-overview-page .bo-summary-label {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-bottom: 8px;
+    }
+
+    .budget-overview-page .bo-summary-value {
+        font-size: 28px;
+        font-weight: 800;
+        color: var(--primary);
+        line-height: 1;
+    }
+
+    .budget-overview-page .bo-summary-sub {
+        margin-top: 8px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
+
+    .budget-overview-page .bo-filter-grid {
+        padding: 18px 20px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(220px, 1fr));
+        gap: 16px;
+    }
+
+    .budget-overview-page .bo-field {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+        .budget-overview-page .bo-field label {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .budget-overview-page .bo-field small {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .budget-overview-page .bo-field input,
+        .budget-overview-page .bo-field select {
+            width: 100%;
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius);
+            padding: 10px 12px;
+            font-family: var(--font);
+            font-size: 13px;
+            color: var(--text-primary);
+            background: var(--surface);
+            outline: none;
+            transition: border-color var(--tr), box-shadow var(--tr);
+        }
+
+            .budget-overview-page .bo-field input:focus,
+            .budget-overview-page .bo-field select:focus {
+                border-color: var(--primary);
+                box-shadow: 0 0 0 3px var(--primary-05);
+            }
+
+    .budget-overview-page .bo-field-checkboxes .bo-checks {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 6px;
+    }
+
+    .budget-overview-page .bo-checks label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-secondary);
+    }
+
+    .budget-overview-page .bo-segment {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+        .budget-overview-page .bo-segment button {
+            border: 1px solid var(--border-strong);
+            background: var(--surface);
+            color: var(--text-secondary);
+            border-radius: var(--radius);
+            padding: 10px 14px;
+            font-family: var(--font);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all var(--tr);
+        }
+
+            .budget-overview-page .bo-segment button:hover {
+                background: var(--primary-05);
+                border-color: var(--primary-20);
+                color: var(--primary);
+            }
+
+            .budget-overview-page .bo-segment button.active {
+                background: var(--primary);
+                border-color: var(--primary);
+                color: #fff;
+            }
+
+    .budget-overview-page .bo-filter-actions {
+        display: flex;
+        gap: 10px;
+        justify-content: flex-end;
+        padding: 0 20px 18px;
+    }
+
+    .budget-overview-page .bo-active-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 0 20px 18px;
+    }
+
+    .budget-overview-page .bo-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--primary-05);
+        color: var(--primary);
+        border: 1px solid var(--primary-12);
+        border-radius: var(--radius-full);
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .budget-overview-page .bo-card-head--table {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+    }
+
+    .budget-overview-page .bo-table-tools {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .budget-overview-page .bo-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 320px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius);
+        background: var(--surface);
+    }
+
+        /* Compact variant used in the table-card header. Width and padding
+           are tuned so the input height matches the filter dropdowns above
+           (`.bo-field select` is padding: 10px 12px; font-size: 13px). */
+        .budget-overview-page .bo-search.bo-search--compact {
+            min-width: 0;
+            width: 240px;
+            height: 38px;
+            padding: 0 12px;
+            box-sizing: border-box;
+        }
+
+        /* Keep the search box the same height as the "เพิ่มงบประมาณ" button beside it. */
+        .budget-overview-page .bo-table-tools #bo-manage-project-btn {
+            height: 38px;
+            box-sizing: border-box;
+        }
+
+        .budget-overview-page .bo-search i {
+            color: var(--text-muted);
+        }
+
+        .budget-overview-page .bo-search input {
+            border: none;
+            outline: none;
+            width: 100%;
+            font-family: var(--font);
+            font-size: 13px;
+            background: transparent;
+            color: var(--text-primary);
+        }
+
+    .budget-overview-page .bo-mini-select {
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius);
+        padding: 10px 12px;
+        font-family: var(--font);
+        font-size: 13px;
+        background: var(--surface);
+        color: var(--text-primary);
+    }
+
+    /* ── Table footer: page info (left) · pager + size dropdown (right) ── */
+    .budget-overview-page .bo-table-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 24px;
+        border-top: 1px solid var(--border, #f1f5f9);
+        flex-wrap: wrap;
+    }
+
+    .budget-overview-page .bo-page-info {
+        color: var(--text-muted, #64748b);
+        font-size: .85rem;
+    }
+
+    .budget-overview-page .bo-pagination-wrap {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    .budget-overview-page .bo-page-size {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: 8px;
+    }
+
+        .budget-overview-page .bo-page-size label {
+            font-size: .85rem;
+            color: var(--text-muted, #64748b);
+            margin: 0;
+        }
+
+        .budget-overview-page .bo-page-size .bo-mini-select {
+            width: auto;
+            min-width: 70px;
+            padding: 6px 10px;
+        }
+
+    .budget-overview-page .bo-table-wrap {
+        overflow-x: auto;
+    }
+
+    .budget-overview-page .bo-table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 1100px;
+    }
+
+        .budget-overview-page .bo-table thead th {
+            background: var(--primary-03);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 800;
+            text-align: left;
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+
+        .budget-overview-page .bo-table tbody td {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--primary-05);
+            font-size: 13px;
+            color: var(--text-primary);
+            vertical-align: top;
+        }
+
+        .budget-overview-page .bo-table tbody tr:hover {
+            background: var(--primary-03);
+        }
+
+        .budget-overview-page .bo-table a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 700;
+        }
+
+    .budget-overview-page .bo-title-cell {
+        font-weight: 700;
+        color: var(--text-primary);
+    }
+
+    .budget-overview-page .bo-title-sub {
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
+
+    .budget-overview-page .bo-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px 10px;
+        border-radius: var(--radius-full);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: .02em;
+    }
+
+    .budget-overview-page .bo-pill--bau {
+        background: var(--primary-08);
+        color: var(--primary);
+    }
+
+    .budget-overview-page .bo-pill--project {
+        background: rgba(5, 150, 105, 0.08);
+        color: var(--success);
+    }
+
+    .budget-overview-page .bo-status {
+        display: inline-flex;
+        align-items: center;
+        padding: 5px 10px;
+        border-radius: var(--radius-full);
+        font-size: 11px;
+        font-weight: 800;
+        white-space: nowrap;        /* "TO ACCOUNT" must never wrap on the space */
+    }
+
+    .budget-overview-page .bo-status--draft {
+        background: var(--primary-05);
+        color: var(--text-secondary);
+    }
+
+    .budget-overview-page .bo-status--review {
+        background: var(--warning-bg);
+        color: var(--warning);
+    }
+
+    .budget-overview-page .bo-status--approved {
+        background: var(--success-bg);
+        color: var(--success);
+    }
+
+    /* indigo — editing (visually distinct from In Review amber to avoid
+       confusion between "Pending decision" and "Authorised edit in progress") */
+    .budget-overview-page .bo-status--editing {
+        background: #e0e7ff;   /* indigo-100 */
+        color:      #3730a3;   /* indigo-800 */
+    }
+
+    /* orange — revise/improvement (user requested change post-confirm) */
+    .budget-overview-page .bo-status--improvement {
+        background: #ffedd5;   /* orange-100 */
+        color:      #9a3412;   /* orange-800 */
+    }
+
+    /* orange — Revise (ขอแก้ไข): a pending edit request awaiting a reviewer decision.
+       Same palette as .bo-status--improvement above (distinct from --review's amber so the
+       two "with the reviewer" states are never confused at a glance). */
+    .budget-overview-page .bo-status--revise {
+        background: #ffedd5;   /* orange-100 */
+        color:      #9a3412;   /* orange-800 */
+    }
+
+    /* red — rejected or cancelled */
+    .budget-overview-page .bo-status--rejected {
+        background: #fee2e2;   /* red-100 */
+        color:      #991b1b;   /* red-800 */
+    }
+
+    /* slate — waiting (project exists, no budget request created yet) */
+    .budget-overview-page .bo-status--waiting {
+        background: #f1f5f9;   /* slate-100 */
+        color:      #475569;   /* slate-600 */
+    }
+
+.bo-summary-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+    transition: background .12s, transform .05s, box-shadow .12s;
+}
+
+    /* Click-as-filter affordance: cards lift slightly on hover so it's
+       obvious they're interactive (set inline via JS for now). */
+    .bo-summary-card[data-status-group]:hover {
+        background: #f8fafc;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    }
+    .bo-summary-card[data-status-group]:active {
+        transform: translateY(1px);
+    }
+
+    /* accent bar */
+    .bo-summary-card::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 4px;
+    }
+
+/* value */
+.bo-summary-value {
+    font-size: 26px;
+    font-weight: 800;
+    margin-top: 4px;
+}
+
+/* total */
+.summary-total::before {
+    background: #001866;
+}
+
+.summary-total .bo-summary-value {
+    color: #001866;
+}
+
+/* draft */
+.summary-draft::before {
+    background: #64748b;
+}
+
+.summary-draft .bo-summary-value {
+    color: #64748b;
+}
+
+/* improvement */
+.summary-improvement::before {
+    background: #f97316;
+}
+
+.summary-improvement .bo-summary-value {
+    color: #f97316;
+}
+
+/* review */
+.summary-review::before {
+    background: #eab308;
+}
+
+.summary-review .bo-summary-value {
+    color: #eab308;
+}
+
+/* editing — amber: "in progress, needs attention" */
+.summary-editing::before {
+    background: #f59e0b;
+}
+
+.summary-editing .bo-summary-value {
+    color: #92400e;
+}
+
+/* approved */
+.summary-approved::before {
+    background: #16a34a;
+}
+
+.summary-approved .bo-summary-value {
+    color: #16a34a;
+}
+
+/* rejected */
+.summary-rejected::before {
+    background: #dc2626;
+}
+
+.summary-rejected .bo-summary-value {
+    color: #dc2626;
+}
+
+/* waiting — slate: project exists, no budget request yet */
+.summary-waiting::before {
+    background: #94a3b8;
+}
+
+.summary-waiting .bo-summary-value {
+    color: #475569;
+}
+
+
+.bo-pagination {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    /* No outer padding — the bo-table-footer wrapper handles spacing now. */
+}
+
+.bo-page-btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    padding: 6px 10px;
+    cursor: pointer;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+    .bo-page-btn:hover {
+        background: #f1f5f9;
+    }
+
+    .bo-page-btn.active {
+        background: #001866;
+        color: white;
+        border-color: #001866;
+    }
+
+    .bo-page-btn.disabled {
+        opacity: .4;
+        pointer-events: none;
+    }
+
+.budget-overview-page .bo-row-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.budget-overview-page .bo-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: all var(--tr);
+}
+
+    .budget-overview-page .bo-action-btn i {
+        font-size: 12px;
+    }
+
+.budget-overview-page .bo-action-view {
+    color: var(--primary);
+    border-color: var(--primary-20);
+    background: var(--primary-03);
+}
+
+    .budget-overview-page .bo-action-view:hover {
+        background: var(--primary-08);
+    }
+
+.budget-overview-page .bo-action-edit {
+    color: var(--success);
+    border-color: rgba(5, 150, 105, 0.20);
+    background: rgba(5, 150, 105, 0.06);
+}
+
+    .budget-overview-page .bo-action-edit:hover {
+        background: rgba(5, 150, 105, 0.12);
+    }
+#pagination {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+    #pagination button {
+        border: 1px solid var(--border);
+        background: #fff;
+        padding: 6px 10px;
+        cursor: pointer;
+    }
+
+        #pagination button.active {
+            background: #001866;
+            color: white;
+        }
+
+@media (max-width: 1280px) {
+    .budget-overview-page .bo-summary-grid {
+        grid-template-columns: repeat(3, minmax(160px, 1fr));
+    }
+
+    .budget-overview-page .bo-filter-grid {
+        grid-template-columns: repeat(2, minmax(220px, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .budget-overview-page {
+        padding: 16px;
+    }
+
+        .budget-overview-page .bo-header {
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .budget-overview-page .bo-summary-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .budget-overview-page .bo-filter-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .budget-overview-page .bo-card-head--table {
+            align-items: stretch;
+        }
+
+        .budget-overview-page .bo-table-tools {
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .budget-overview-page .bo-search {
+            min-width: auto;
+            width: 100%;
+        }
+}

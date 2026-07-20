@@ -1,0 +1,47 @@
+﻿@model Budget.Tips.Presentation.Models.StatusCodeViewModel
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = "ไม่พบหน้านี้ (404)";
+}
+
+<div class="error-wrapper">
+
+    <div class="card error-card">
+
+        <div class="error-hero">
+
+            <span class="material-symbols-outlined error-icon">
+                search_off
+            </span>
+
+            <div class="error-code">404</div>
+
+            <h1 class="error-title">
+                ไม่พบหน้านี้
+            </h1>
+
+            <p class="error-desc">
+                ไม่พบหน้า
+                <strong>
+                    @Model.Path@((string.IsNullOrWhiteSpace(Model.QueryString) ? "" : Model.QueryString))
+                </strong>
+                ที่คุณร้องขอ
+                <br />
+                หน้าอาจถูกย้าย เปลี่ยนชื่อ หรือถูกลบออกจากระบบ
+            </p>
+
+            <div class="error-actions">
+                <a href="@Url.Content("~/")" class="btn btn-primary">
+                    กลับหน้าแรก
+                </a>
+
+                <button onclick="history.back()" class="btn btn-outline">
+                    ย้อนกลับ
+                </button>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>

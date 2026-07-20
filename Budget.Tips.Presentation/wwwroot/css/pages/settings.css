@@ -1,0 +1,223 @@
+﻿/* ===== Settings Menu (2 columns, dark tiles) ===== */
+
+/* DEPRECATED — superseded by setting/index.css */
+.setting-grid {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 20px;
+    padding: unset;          /* was 16px — layout now in setting/index.css */
+}
+
+/* DEPRECATED — superseded by setting/index.css */
+.setting-tile {
+    position: relative;
+    display: flex;
+    flex-direction: unset;   /* was column — now row via setting/index.css */
+    align-items: unset;      /* was center */
+    justify-content: unset;  /* was center */
+    height: unset;           /* was 160px fixed */
+    border-radius: 12px;
+    border: 1px solid var(--border, #2b3036);
+    text-decoration: none;
+    box-shadow: 0 1px 2px rgba(0,0,0,.15);
+    transition: transform .08s ease, box-shadow .12s ease, border-color .12s ease, background .12s ease;
+    outline: none;
+}
+
+.setting-tile--dark {
+    background: #343a40;
+    color: #fff;
+}
+
+/* DEPRECATED — superseded by setting/index.css higher-specificity override */
+.setting-tile i {
+    font-size: unset;        /* was 48px — now 20px via .setting-tile .setting-icon i */
+    margin-bottom: 0;        /* was 12px — caused icon to push down */
+    opacity: .95;
+}
+
+.setting-tile__label {
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.2;
+    color: #fff;
+}
+
+/* Hover / Focus */
+.setting-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0,0,0,.25);
+    border-color: #4b5563;
+}
+
+.setting-tile:focus-visible {
+    box-shadow: 0 0 0 3px rgba(59,130,246,.5), 0 6px 16px rgba(0,0,0,.25);
+}
+
+
+/* ===== การ์ดประวัติ (ขวา) ===== */
+.dept-history-card {
+    display: flex;
+    flex-direction: column;
+}
+
+    .dept-history-card .bt-card-header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: #fff;
+    }
+
+.dept-history-card {
+    max-height: 72vh;
+    overflow: auto;
+}
+
+/* สรุปสถานะปัจจุบัน */
+.dept-current {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #E5E7EB;
+}
+
+.badge-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #E8F5E9;
+    color: #1B5E20;
+    border: 1px solid #C8E6C9;
+    border-radius: 999px;
+    padding: 6px 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dept-current__text .muted {
+    color: #6B7280;
+    font-size: 12px;
+}
+
+/* ไทม์ไลน์รายปี */
+.dept-lineage {
+    list-style: none;
+    margin: 0;
+    padding: 12px 16px 16px 24px;
+    position: relative;
+}
+
+    .dept-lineage::before {
+        content: "";
+        position: absolute;
+        left: 22px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: #E5E7EB;
+    }
+
+    .dept-lineage li {
+        position: relative;
+        padding-left: 18px;
+        margin: 16px 0;
+    }
+
+    .dept-lineage .dot {
+        position: absolute;
+        left: -2px;
+        top: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        background: #CBD5E1;
+        border: 2px solid #fff;
+        box-shadow: 0 0 0 2px #E5E7EB;
+    }
+
+        .dept-lineage .dot.ok {
+            background: #22C55E;
+        }
+
+    .dept-lineage .row {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+    }
+
+    .dept-lineage .year {
+        min-width: 64px;
+        font-weight: 700;
+        color: #001866;
+    }
+
+    .dept-lineage .meta {
+        flex: 1;
+    }
+
+    .dept-lineage .name {
+        font-weight: 600;
+        color: #111827;
+    }
+
+    .dept-lineage .desc {
+        color: #6B7280;
+        font-size: 12px;
+        margin-top: 2px;
+    }
+
+/* คำอธิบายสัญลักษณ์ */
+.dept-legend {
+    display: flex;
+    gap: 16px;
+    padding: 8px 16px 16px;
+    color: #6B7280;
+    font-size: 12px;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: #CBD5E1;
+    margin-right: 6px;
+    vertical-align: middle;
+}
+
+    .legend-dot.ok {
+        background: #22C55E;
+    }
+
+/* ป้ายแท็กเล็ก */
+.chip {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #F3F4F6;
+    border: 1px solid #E5E7EB;
+    font-size: 12px;
+    color: #374151;
+}
+
+/* ขยาย textarea เฉพาะช่อง "หมายเหตุ" ให้สูงตั้งต้น */
+#remark.bt-input {
+    height: 160px;
+    min-height: 160px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    line-height: 1.6;
+}
+
+
+/* ปรับระยะห่างฟอร์มในหน้า Settings > Departments (เฉพาะหน้านี้) */
+.settings-dept .bt-field {
+    margin-bottom: 12px;
+}
+
+.settings-dept .bt-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}

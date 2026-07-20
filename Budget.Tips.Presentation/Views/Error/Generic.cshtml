@@ -1,0 +1,17 @@
+﻿@model Budget.Tips.Presentation.Models.StatusCodeViewModel
+@{
+    Layout = "_Layout";
+    var code = Model?.StatusCode ?? 500;
+    ViewData["Title"] = "เกิดข้อผิดพลาด";
+}
+
+<div class="card error-hero">
+    <div class="err-icon">@code</div>
+    <h1 class="err-title">เกิดข้อผิดพลาด</h1>
+    <p class="text-muted">ขออภัยในความไม่สะดวก คุณสามารถกลับไปหน้าแรกหรือไปยังหน้ารายการงบประมาณ</p>
+
+    <div class="err-actions">
+        <a href="@Url.Content("~/")" class="bt-cta"><i class="fa-solid fa-house"></i>&nbsp;กลับหน้าแรก</a>
+        <a href="@Url.Action("Index", "Budget")" class="bt-cta bt-cta-strong"><i class="fa-solid fa-wallet"></i>&nbsp;ไปหน้ารายการงบประมาณ</a>
+    </div>
+</div>

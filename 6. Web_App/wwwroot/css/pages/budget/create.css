@@ -1,0 +1,1620 @@
+/* ============================================================
+   wizard.css — Budget Wizard Page Styles
+   ขึ้นกับ: theme.css
+   ============================================================ */
+
+/* ── Step Pages ─────────────────────────────────────────── */
+.step-page        { display: none; padding: 32px; }
+.step-page.active { display: block; }
+#page3            { padding-bottom: 140px; }
+
+/* ── Stepper ────────────────────────────────────────────── */
+.stepper {
+  display: flex;
+  align-items: center;
+  margin-bottom: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 20px 32px;
+  box-shadow: var(--shadow-sm);
+}
+
+.step-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+}
+
+.step-circle {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  transition: all var(--tr-slow);
+}
+
+.step-circle.done    { background: var(--success); color: #fff; box-shadow: 0 2px 8px rgba(5,150,105,0.30); }
+.step-circle.active  { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(0,24,102,0.30); }
+.step-circle.inactive{ background: transparent; border: 2px solid var(--border-strong); color: var(--text-muted); }
+
+.step-label       { display: flex; flex-direction: column; }
+
+.step-title         { font-size: 13px; font-weight: 700; transition: color var(--tr); }
+.step-title.active  { color: var(--primary); }
+.step-title.done    { color: var(--success); }
+.step-title.inactive{ color: var(--text-secondary); }
+
+.step-sub { font-size: 11px; color: var(--text-muted); }
+
+.step-line {
+  flex: 1;
+  height: 2px;
+  background: var(--border);
+  margin: 0 16px;
+  border-radius: var(--radius-full);
+  position: relative;
+  overflow: hidden;
+}
+
+.step-line-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  background: var(--success);
+  border-radius: var(--radius-full);
+  transition: width var(--tr-slow);
+}
+
+/* Compact stepper on small/zoomed screens ("ถ้าไม่ใช่จอใหญ่ปกติ ให้ซ้อน step") — shared CSS,
+   so this also compacts the Step 1/3 steppers, which is desired. Two conditions: max-width
+   catches small/zoomed laptops; max-height catches 150% zoom on a wide monitor (the viewport
+   goes short, not narrow). Thresholds are tunable — revisit if the full-size stepper should
+   persist on a specific "normal large" screen. */
+@media (max-width: 1400px), (max-height: 820px) {
+  .stepper       { padding: 10px 16px; margin-bottom: 14px; }
+  .step-circle   { width: 30px; height: 30px; font-size: 12px; }
+  .step-sub      { display: none; }          /* hide "Data Entry"/"Review & Post" subtitles */
+  .step-line     { margin: 0 10px; }
+  .step-title    { font-size: 12px; }
+}
+
+/* ── Wizard Footer ──────────────────────────────────────── */
+.wizard-footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: fixed; 
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    box-shadow: 0 -2px 12px rgba(0,24,102,0.06);
+}
+
+.footer-info {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: var(--sidebar-w);
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ══════════════════════════════════════════════════════════
+   STEP 1 — FORM
+   ══════════════════════════════════════════════════════════ */
+
+.form-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.form-card-header {
+  padding: 20px 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--primary-03);
+}
+
+.form-card-header h2 {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.form-card-header p {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.form-body {
+  padding: 32px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 20px;
+}
+
+.form-group        { display: flex; flex-direction: column; gap: 8px; }
+.form-group.col2   { grid-column: 1 / -1; }
+
+.form-label          { font-size: 12px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.02em; }
+.form-label.disabled { opacity: 0.40; }
+
+.form-control {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--surface);
+  outline: none;
+  transition: border-color var(--tr), box-shadow var(--tr);
+}
+
+.form-control:focus    { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-05); }
+.form-control:disabled { background: var(--primary-03); border-color: var(--border); color: var(--text-disabled); cursor: not-allowed; }
+
+.form-control-wrap                      { position: relative; }
+.form-control-wrap .form-control        { padding-right: 40px; }
+.form-control-icon {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-size: 16px;
+  pointer-events: none;
+}
+
+.form-hint { font-size: 11px; color: var(--text-muted); font-style: italic; }
+
+/* Segmented Control */
+.seg-ctrl {
+  display: flex;
+  padding: 4px;
+  background: var(--primary-08);
+  border-radius: var(--radius);
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 8px;
+  border: none;
+  border-radius: calc(var(--radius) - 2px);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--tr);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Tips Bar */
+.tips-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.tip-card {
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.tip-card.primary { background: var(--primary-05); border: 1px solid var(--primary-12); }
+.tip-card.neutral { background: #f1f5f9; border: 1px solid #e2e8f0; }
+
+.tip-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+.tip-card.primary .tip-icon { color: var(--primary); }
+.tip-card.neutral .tip-icon { color: #94a3b8; }
+
+.tip-title { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; }
+.tip-card.primary .tip-title { color: var(--primary); }
+.tip-card.neutral .tip-title { color: #64748b; }
+
+.tip-text { font-size: 11px; line-height: 1.5; }
+.tip-card.primary .tip-text { color: #334155; }
+.tip-card.neutral .tip-text { color: #64748b; }
+
+/* ══════════════════════════════════════════════════════════
+   STEP 2 — BUDGET TABLE
+   ══════════════════════════════════════════════════════════ */
+
+/* table.css sets max-height: calc(100vh - var(--navbar-h) - 220px), which places
+   the scroll container's bottom at 100vh. The fixed .wizard-footer is ~72px tall
+   at bottom:0, so the tfoot row is hidden behind it. Add 72px to the subtracted
+   offset so the container stops above the footer. */
+#page2 .table-scroll {
+    max-height: calc(100vh - var(--navbar-h) - 340px);
+    padding-bottom: 50px;
+}
+
+.locked-field {
+    background: #f3f4f6 !important;
+    cursor: not-allowed;
+    opacity: .7;
+}
+
+.lock-icon {
+    margin-left: 8px;
+    font-size: 12px;
+    opacity: .7;
+}
+
+
+.muted-dash {
+    display: inline-block;
+    opacity: .45;
+    font-weight: 600;
+    letter-spacing: .02em;
+}
+
+.group-row .group-cell {
+
+    font-weight: 800;
+    font-size: 14px; 
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 14px 12px;
+    color: var(--primary);
+}
+
+.group-row {
+    height: 44px;
+}
+
+    .group-row .group-cell {
+        text-transform: none;
+        letter-spacing: .06em;
+    }
+
+/* Unsaved indicator */
+.unsaved {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--error);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.unsaved-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--error);
+  border-radius: var(--radius-full);
+  animation: pulse 1.4s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+
+/* Budget inputs — uses the page's regular sans-serif font (not mono)
+   so the numbers in the table match what the user sees in the
+   preBudgetModal / assetEditModal amount inputs. tabular-nums keeps
+   digit columns aligned even without a monospace font. */
+.budget-inp {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--primary-20);
+  text-align: right;
+  padding: 2px 4px;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--primary);
+  outline: none;
+  transition: border-color var(--tr);
+  font-variant-numeric: tabular-nums;
+}
+.budget-inp:focus          { border-bottom-color: var(--primary); }
+.budget-inp.edited         { background: var(--primary-05); }
+.budget-inp.invalid        { border-bottom: 2px solid var(--error); color: var(--error); font-weight: 700; }
+
+/* ── Wizard grid number inputs — flatten panel cells to match the main grid ──
+   The global accessibility.css rule input[type="text"]{min-height:44px;
+   padding:11px 14px; font-size:1rem; border:1.5px; border-radius:8px} (0,1,1)
+   beats .budget-inp (0,1,0). The asset/brain panel inputs render with
+   type="text" and so become oversized boxes; the main grid inputs omit type
+   and stay flat. This rule (table.bt input.budget-inp, higher specificity)
+   wins regardless of the type attribute. No-op for the already-flat main grid.
+   Do NOT remove the accessibility rules — they style real form fields. */
+table.bt input.budget-inp {
+    width: 100%;
+    font-size: 13px;        /* was 11px — larger for 35–45 yr readers */
+    font-weight: 600;       /* semibold — readable in a dense grid */
+    line-height: normal;
+    padding: 2px 4px;
+    min-height: 0;
+    border: none;
+    border-bottom: 1px solid var(--primary-20);
+    border-radius: 0;
+    background: transparent;
+    color: var(--primary);
+    box-shadow: none;
+}
+table.bt input.budget-inp:focus {
+    border-bottom-color: var(--primary);
+    box-shadow: none;
+}
+
+/* Locked (read-only) cells keep the subtle grey fill as a read-only signal but
+   render the digits at full strength so they're legible — fixes the faint
+   grey-on-grey from input:disabled{color:faded} + .locked-field{opacity:.7}.
+   -webkit-text-fill-color is required because WebKit fades disabled-input text
+   via fill-color and ignores `color`. The placeholder "0.00" stays a faint
+   ghost (its ::placeholder color rule is untouched). */
+table.bt input.budget-inp.locked-field,
+table.bt input.budget-inp:disabled {
+    opacity: 1;
+    color: var(--primary);
+    -webkit-text-fill-color: var(--primary);
+    cursor: not-allowed;
+}
+
+/* Inherited Y1–Y3 values (carried from the prior year, not yet entered this
+   year) keep their muted italic treatment. The broad navy color rule above
+   (table.bt input.budget-inp{color}) would otherwise override .inherited-inp
+   (lower specificity), so restore it here at higher specificity. Focus and
+   user-edited states revert to normal navy, mirroring the base .inherited-inp
+   rules further down this file. */
+table.bt input.budget-inp.inherited-inp {
+    color: var(--text-muted, #9ca3af);
+    -webkit-text-fill-color: var(--text-muted, #9ca3af);
+    font-style: italic;
+    font-weight: 400;       /* stay lighter than the new 600 normal cells —
+                               preserves the "not-yet-entered" provisional feel */
+}
+table.bt input.budget-inp.inherited-inp:focus,
+table.bt input.budget-inp.inherited-inp.user-edited {
+    color: var(--primary);
+    -webkit-text-fill-color: var(--primary);
+    font-style: normal;
+}
+
+/* The -webkit-text-fill-color on locked cells (above) also tints their
+   placeholder in WebKit/Chromium, because the placeholder inherits fill-color
+   from the input. Force the locked placeholder back to the faint ghost so an
+   empty / zero locked cell still reads as a "0.00" hint, not a solid value.
+   Editable cells don't need this — they have no fill-color override. */
+table.bt input.budget-inp.locked-field::placeholder,
+table.bt input.budget-inp:disabled::placeholder {
+    color: var(--bt-text-faded);
+    -webkit-text-fill-color: var(--bt-text-faded);
+    opacity: 1;
+}
+
+/* Remaining value display */
+.remain-pos { color: var(--success); font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-align: right; display: block; }
+.remain-neg { color: var(--error); background: rgba(220,38,38,0.04); font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-align: right; display: block; }
+
+/* Chevron toggle */
+.chevron      { transition: transform var(--tr); display: inline-block; margin-right: 8px; opacity: 0.4; font-size: 14px; }
+.chevron.open { transform: rotate(90deg); }
+
+/* ══════════════════════════════════════════════════════════
+   STEP 3 — SUMMARY
+   ══════════════════════════════════════════════════════════ */
+
+/* Hero banner */
+.summary-hero {
+  background: var(--primary);
+  border-radius: var(--radius-xl);
+  padding: 32px;
+  margin-bottom: 24px;
+  position: relative;
+  overflow: hidden;
+}
+
+.summary-hero::before {
+  content: '';
+  position: absolute;
+  right: -40px; top: -40px;
+  width: 200px; height: 200px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.04);
+}
+
+.summary-hero::after {
+  content: '';
+  position: absolute;
+  right: 60px; bottom: -60px;
+  width: 140px; height: 140px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.03);
+}
+
+.summary-hero-label { font-size: 11px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; color: rgba(255,255,255,0.50); margin-bottom: 8px; }
+.summary-hero-title { font-size: 24px; font-weight: 800; color: #fff; letter-spacing: -0.01em; margin-bottom: 4px; }
+.summary-hero-sub   { font-size: 13px; color: rgba(255,255,255,0.60); }
+
+.summary-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-top: 24px;
+  align-items: stretch;
+}
+/* Project flow → 5 cards as 3 (FY · Dept · Status) + 2 (Budget Type · Project). */
+.summary-hero-stats.is-project { grid-template-columns: repeat(6, 1fr); }
+.summary-hero-stats.is-project .hs-fy      { order: 1; grid-column: span 2; }
+.summary-hero-stats.is-project .hs-dept    { order: 2; grid-column: span 2; }
+.summary-hero-stats.is-project .hs-status  { order: 3; grid-column: span 2; }
+.summary-hero-stats.is-project .hs-type    { order: 4; grid-column: span 3; }
+.summary-hero-stats.is-project .hs-project { order: 5; grid-column: span 3; }
+
+/* Hero note line (Step 1 notes) below the meta cards. */
+.summary-hero-note {
+  margin-top: 20px;
+  font-size: 12px;
+  color: rgba(255,255,255,0.65);
+}
+.summary-hero-note-label {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-right: 8px;
+  color: rgba(255,255,255,0.50);
+}
+
+.hero-stat       { background: rgba(255,255,255,0.08); border-radius: var(--radius); padding: 16px; }
+.hero-stat-label { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255,255,255,0.50); margin-bottom: 6px; }
+.hero-stat-value {
+    font-size:   15px;        /* was 20px — meta-card values only now */
+    font-weight: 700;
+    color:       #fff;        /* white = the prominence cue */
+    font-family: var(--font);
+    line-height: 1.35;        /* tidy wrapping for long department names */
+}
+.hero-stat-sub   { font-size: 11px; margin-top: 4px; font-weight: 600; }
+.hero-stat-sub.pos { color: rgba(5,212,139,0.90); }
+.hero-stat-sub.neg { color: rgba(255,100,100,0.90); }
+
+/* Summary cards */
+.sum-card         { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); overflow: hidden; }
+.sum-card-head    { padding: 16px 24px; border-bottom: 1px solid var(--border); background: var(--primary-03); display: flex; align-items: center; gap: 10px; }
+.sum-card-head h3 { font-size: 13px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.01em; }
+.sum-card-head-icon { width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--primary-12); display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--primary); }
+.sum-card-body    { padding: 20px 24px; overflow-x: auto; }
+
+/* Summary table */
+.sum-table { width: 100%; border-collapse: collapse; }
+.sum-table th { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+.sum-table th:first-child { text-align: left; }
+.sum-table td { font-size: 12px; padding: 10px; border-bottom: 1px solid var(--primary-05); font-family: var(--font); font-variant-numeric: tabular-nums; text-align: right; color: var(--text-secondary); }
+/* Focal {fy} (2027) column — indigo highlight, like Step 2's .cell-requested. */
+.sum-table .sum-focal { background: #eef2ff; border-left: 2px solid #c7d2fe; border-right: 2px solid #c7d2fe; }
+.sum-table td:first-child { font-family: var(--font); font-weight: 600; color: var(--text-primary); text-align: left; }
+.sum-table .td-pos   { color: var(--success); font-weight: 700; }
+.sum-table .td-neg   { color: var(--error); font-weight: 700; }
+.sum-table .td-total { font-weight: 800; color: var(--primary); }
+.sum-table tr.total-row    { background: var(--primary-05); }
+.sum-table tr.total-row td { font-weight: 800; padding: 12px 10px; }
+
+/* Info list */
+.info-list { display: flex; flex-direction: column; gap: 12px; }
+.info-row  { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--primary-05); }
+.info-row:last-child { border-bottom: none; }
+.info-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0; }
+.info-value { font-size: 13px; font-weight: 700; color: var(--text-primary); text-align: right; }
+
+/* Year projection cards */
+.year-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.year-card  { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px 20px; box-shadow: var(--shadow-sm); }
+.year-card-label  { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
+.year-card-year   { font-size: 18px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+.year-card-value  { font-size: 15px; font-weight: 700; font-family: var(--font); color: var(--text-primary); }
+.year-card-growth { font-size: 11px; font-weight: 600; color: var(--success); margin-top: 4px; }
+
+/* ── Summary info bar ──────────────────────────────────── */
+.sum-info-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    flex-wrap: wrap;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 24px;
+    overflow: hidden;
+}
+.sum-info-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 14px 24px;
+    border-right: 1px solid var(--border);
+    min-width: 0;
+}
+.sum-info-item--notes {
+    flex: 1;
+    border-right: none;
+}
+.sum-info-label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+    white-space: nowrap;
+}
+.sum-info-val {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sum-info-val--muted {
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+/* ══════════════════════════════════════════════════════════
+   FILTER DRAWER
+   ══════════════════════════════════════════════════════════ */
+
+.filter-drawer {
+  position: fixed;
+  inset-y: 0; right: 0;
+  width: 380px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform var(--tr-slow);
+}
+
+.filter-drawer.open { transform: translateX(0); }
+
+/* Panel filter drawers sit above .brain-panel (z-index:300) */
+#brainFilterDrawer,
+#assetFilterDrawer { z-index: 400; }
+
+.drawer-head    { padding: 20px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.drawer-head h3 { font-size: 16px; font-weight: 800; color: var(--text-primary); }
+
+.drawer-close {
+  width: 32px; height: 32px;
+  border: none; background: transparent;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-muted); font-size: 16px;
+  transition: background var(--tr), color var(--tr);
+}
+.drawer-close:hover { background: var(--primary-08); color: var(--primary); }
+
+.drawer-body  { flex: 1; overflow-y: auto; padding: 24px; }
+.drawer-label { font-size: 10px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 12px; }
+
+.drawer-input {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color var(--tr);
+  margin-bottom: 24px;
+}
+.drawer-input:focus { border-color: var(--primary); }
+
+.drawer-radio {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: border-color var(--tr);
+}
+.drawer-radio.selected { border: 2px solid var(--primary); background: var(--primary-03); }
+.drawer-radio input    { accent-color: var(--primary); }
+.drawer-radio span     { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+.drawer-footer { padding: 16px 24px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* Center both footer buttons' labels — Apply inline-centers already; this aligns Reset to match. */
+.drawer-footer .btn-primary,
+.drawer-footer .btn-bordered { justify-content: center; }
+
+
+.drawer-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.25);
+    z-index: 98;
+    opacity: 0;
+    pointer-events: none;
+    transition: 0.2s;
+}
+
+    .drawer-overlay.show {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+/* ══════════════════════════════════════════════════════════
+   SUCCESS OVERLAY
+   ══════════════════════════════════════════════════════════ */
+
+.success-overlay {
+  display: none;
+  position: fixed; inset: 0;
+  background: rgba(0,24,102,0.60);
+  z-index: 300;
+  align-items: center; justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.success-overlay.show { display: flex; }
+
+.success-box {
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  padding: 48px;
+  max-width: 440px;
+  width: 90%;
+  text-align: center;
+  box-shadow: var(--shadow-lg);
+  animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes popIn {
+  from { transform: scale(0.85); opacity: 0; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+
+.success-icon  { width: 72px; height: 72px; background: var(--success-bg); border-radius: var(--radius-full); display: flex; align-items: center; justify-content: center; font-size: 32px; color: var(--success); margin: 0 auto 20px; }
+.success-title { font-size: 22px; font-weight: 800; color: var(--text-primary); margin-bottom: 8px; }
+.success-sub   { font-size: 14px; color: var(--text-secondary); margin-bottom: 28px; line-height: 1.6; }
+
+
+/* ══════════════════════════════════════════════════════════
+   BRAIN DETAIL PANEL (FULL SCREEN SLIDE)
+   ══════════════════════════════════════════════════════════ */
+
+.brain-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.25);
+    z-index: 290;
+    opacity: 0;
+    pointer-events: none;
+    transition: 0.2s;
+}
+
+    .brain-overlay.show {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+.brain-panel {
+    position: fixed;
+    inset: 0;
+    background: var(--surface);
+    z-index: 300;
+    display: flex;
+    flex-direction: column;
+    /* slide in */
+    transform: translateX(100%);
+    transition: transform var(--tr-slow);
+}
+
+    .brain-panel.open {
+        transform: translateX(0);
+    }
+
+/* Header */
+.brain-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+}
+
+.brain-title {
+    justify-self: center;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.brain-actions {
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Body */
+.brain-body {
+    padding: 16px;
+    overflow: auto;
+}
+
+
+/* Budget banner above brain table */
+.brain-budget-banner {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0;
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+.brain-budget-banner .bbb-monthly-wrap {
+    padding: 0;
+}
+.bbb-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.bbb-monthly-wrap {
+    overflow-x: auto;
+}
+.bbb-monthly-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-family: var(--font);
+}
+.bbb-monthly-table th,
+.bbb-monthly-table td {
+    text-align: right;
+    padding: 6px 8px;
+    min-width: 64px;
+    white-space: nowrap;
+    border-bottom: 0.5px solid var(--border);
+    border-right: 0.5px solid var(--border);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+}
+.bbb-monthly-table th:first-child,
+.bbb-monthly-table td:first-child {
+    border-left: 0.5px solid var(--border);
+}
+.bbb-row-label {
+    text-align: left !important;
+    font-weight: 500;
+    font-size: 11px;
+    color: var(--text-secondary);
+    min-width: 110px;
+    width: 110px;
+    background: var(--surface-2, #f8f9fb);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 6px 12px !important;
+}
+.bbb-monthly-table thead th {
+    background: var(--surface-2, #f8f9fb);
+    font-weight: 500;
+    font-size: 10px;
+    color: var(--text-secondary);
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 7px 8px;
+    border-bottom: 0.5px solid var(--border);
+}
+.bbb-overflow-cell {
+    background: rgba(220, 38, 38, 0.10) !important;
+    color: var(--error, #dc2626) !important;
+    font-weight: 700;
+}
+/* ══════════════════════════════════════════════════════════
+   ASSET BUDGET BANNER
+   ══════════════════════════════════════════════════════════ */
+.asset-budget-banner {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0 0 14px 0;
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+.abb-tabs {
+    display: flex;
+    overflow-x: auto;
+    border-bottom: 0.5px solid var(--border);
+    margin-bottom: 14px;
+    scrollbar-width: none;
+}
+.abb-tabs::-webkit-scrollbar { display: none; }
+.abb-tab {
+    padding: 9px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.15s;
+}
+.abb-tab.active {
+    color: var(--text-primary);
+    border-bottom-color: var(--primary, #3b5bdb);
+}
+.abb-tab.overflow {
+    color: var(--danger, #dc2626);
+}
+.abb-tab.active.overflow {
+    border-bottom-color: var(--danger, #dc2626);
+}
+.asset-budget-banner .bbb-monthly-wrap {
+    padding: 0;
+}
+.abb-top-summary {
+    display: flex;
+    justify-content: flex-start;
+    align-items: stretch;
+    padding: 12px 16px;
+    border-bottom: 0.5px solid var(--border);
+    gap: 12px;
+}
+.abb-top-summary > div {
+    background: var(--surface-2, #f8f9fb);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 12px 20px;
+    min-width: 200px;
+}
+.abb-top-summary > div:last-child {
+    text-align: left;
+}
+.abb-top-summary .bbb-label {
+    display: block;
+    margin-bottom: 4px;
+}
+.abb-top-value {
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--text-primary);
+    font-family: var(--font);
+}
+.abb-total-col {
+    border-left: 1.5px solid var(--border) !important;
+    font-weight: 500;
+    text-align: center;
+    padding: 6px 10px;
+    min-width: 72px;
+    background: var(--surface-2, #f8f9fb);
+}
+.abb-asset-label {
+    color: var(--info, #185FA5) !important;
+}
+/* ══════════════════════════════════════════════════════════
+   BRAIN EDIT MODAL (Metadata)
+   ══════════════════════════════════════════════════════════ */
+
+.brain-modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,24,102,0.45);
+    z-index: 320;
+    backdrop-filter: blur(3px);
+}
+
+    .brain-modal-overlay.show {
+        display: block;
+    }
+
+.brain-modal {
+    display: none;
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%,-50%);
+    width: min(720px, 92vw);
+    background: var(--surface);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-lg);
+    z-index: 330;
+    overflow: hidden;
+}
+
+    .brain-modal.show {
+        display: block;
+    }
+
+.brain-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border);
+}
+
+.brain-modal-title {
+    font-size: 14px;
+    font-weight: 900;
+    color: var(--text-primary);
+    letter-spacing: .02em;
+}
+
+.brain-modal-body {
+    padding: 16px 18px;
+}
+
+.brain-modal-foot {
+    padding: 14px 18px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+/* simple form system (does not conflict with existing) */
+.form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+.form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.form-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--text-secondary);
+}
+
+.form-input {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    font-family: var(--font);
+    font-size: 13px;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color var(--tr);
+    background: var(--surface);
+}
+
+    .form-input:focus {
+        border-color: var(--primary);
+    }
+
+.form-help {
+    font-size: 11px;
+    color: var(--text-secondary);
+    opacity: .9;
+}
+
+/* mobile */
+@media (max-width: 640px) {
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ── Step 2 Header Banner ─────────────────────────────────────── */
+/* Banner is a 2-column flex: .step2-header-main (dept name + badges + project-code rows,
+   stacked) on the left, .step2-header-actions (the 3 buttons) on the right. align-items:center
+   here is what centers the buttons against the FULL height of the text column — not just its
+   first row — so they don't ride high when the project-code row is present. */
+.step2-header-banner {
+    background: #f0f4fa;
+    border: 1px solid #d0daea;
+    border-radius: 8px;
+    padding: 14px 20px 12px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.step2-header-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.step2-header-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+/* The 3 Step 2 action buttons, moved here from the old standalone .wizard-actions row. */
+.step2-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+.step2-dept-name    { font-size: 1.05rem; font-weight: 700; color: #1a2b4a; }
+.badge-bau          { background: #1a6fd4; color: #fff; font-size: .72rem;
+                      font-weight: 700; padding: 3px 10px; border-radius: 20px; }
+.badge-project      { background: #0e9c6b; color: #fff; font-size: .72rem;
+                      font-weight: 700; padding: 3px 10px; border-radius: 20px; }
+.step2-header-details { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.step2-detail-item    { display: flex; align-items: baseline; gap: 6px; }
+.step2-detail-label   { font-size: .75rem; color: #6c7a8d; white-space: nowrap; }
+.step2-detail-value   { font-size: .88rem; font-weight: 600; color: #1a2b4a; }
+.step2-project-code   { font-family: Consolas, monospace; background: #e8edf5;
+                        padding: 1px 7px; border-radius: 4px; font-size: .82rem; }
+
+/* ── Panel Filter Bar ─────────────────────────────────────────── */
+.panel-filter-bar { background: #f8f9fb; border: 1px solid #e0e5ee;
+                    border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; }
+.filter-row       { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.filter-group     { display: flex; flex-direction: column; gap: 3px; min-width: 180px; }
+.filter-label     { font-size: .72rem; font-weight: 600; color: #5a6577; margin-bottom: 0; }
+.filter-actions   { flex-direction: row; align-items: center; min-width: auto; }
+
+/* ── Inherited Y1-Y3 values (carried from previous year — not explicitly entered) ── */
+.inherited-inp {
+    color: var(--text-muted, #9ca3af);
+    font-style: italic;
+}
+.inherited-inp:focus {
+    color: inherit;
+    font-style: normal;
+}
+.inherited-inp.user-edited {
+    color: inherit;
+    font-style: normal;
+}
+
+/* ────────────────────────────────────────────────────────────────────
+   Pre Budget modal (#preBudgetModal) — Phase 2 polish
+   ────────────────────────────────────────────────────────────────────
+   Used by BOTH Create.cshtml and Edit.cshtml. Both views render the
+   same markup verbatim; this block is the single source of styling
+   truth. Element IDs (pbName / pbCategory / pbStart / pbDuration /
+   pbEnd / pbAmount / pbPreview*) are referenced from the inline
+   <script> handlers in each view — NEVER rename a class to "pb-name"
+   etc. without also auditing those handlers. Class names below all
+   start with .pb- to make grep-replace safe later. */
+
+/* Modal shell — widened to 1080px so the 6/7-column sub-row table fits without horizontal scroll. */
+.pre-budget-modal {
+    max-width: min(1080px, 95vw);
+    width: 95vw;
+}
+
+/* assetEditModal uses only .brain-modal (width 720px) — override to match the wider sub-row table. */
+#assetEditModal { width: min(1080px, 95vw); }
+
+.pre-budget-modal .brain-modal-head {
+    padding: 18px 24px;
+    border-bottom: 1px solid #e2e8f0;
+}
+.pre-budget-modal .brain-modal-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #001866;                                /* navy */
+}
+.pre-budget-modal .brain-modal-body {
+    padding: 28px 24px;                            /* extra top/bottom for breathing room */
+}
+.pre-budget-modal .brain-modal-foot {
+    padding: 16px 24px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #fafbfc;                           /* subtle band so the
+                                                     buttons read as a
+                                                     dedicated action row */
+}
+
+/* Section grouping — each .pb-section is a logical chunk (identity /
+   duration / budget). The bordered uppercase title acts as a quiet
+   header so the user scans top-to-bottom without re-reading labels. */
+.pb-section {
+    margin-bottom: 16px;                           /* R8: slimmed 28 → 16 — user feedback "ห่างกันอยู่" */
+}
+.pb-section:last-child {
+    margin-bottom: 4px;
+}
+.pb-section-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #64748b;
+    margin-top: 4px;
+    margin-bottom: 10px; /* R8: slimmed 16 → 10 */
+    padding-bottom: 6px;
+    border-bottom: 1px solid #f1f5f9;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding-top: 6px;
+}
+/* Direct-child .form-row inside a section (not nested in a grid) — gets
+   padding-top + margin-bottom so the gap stays VISUALLY symmetric and,
+   crucially, doesn't margin-collapse. Round 3 used label.margin-top:20
+   + form-row.margin-bottom:20 — both adjacent vertical margins, both
+   positive — so they collapsed to max(20,20) = 20px, and the user saw
+   no change from the 14px round. Padding doesn't collapse with margin
+   so this combo actually adds: 16 (margin-bottom of prev) + 16 (padding-
+   top of next) = 32px visible between fields.
+   :first-child has padding-top: 0 because the first .form-row already
+   sits below the body padding + section title margin. */
+.pre-budget-modal .pb-section > .form-row {
+    padding-top:   12px !important;
+    margin-bottom: 12px !important;
+}
+.pre-budget-modal .pb-section > .form-row:first-child {
+    padding-top: 0 !important;
+}
+.pre-budget-modal .pb-section > .form-row:last-child {
+    margin-bottom: 0 !important;
+}
+
+/* Round 8: 20px (R7) still too loose — user wants "ใกล้ๆกันแต่ไม่ชิด".
+   Down to 12px — tight grouping but with visible separation. !important
+   kept since the global .form-row flex rule + margin-collapse hazards
+   still in play. */
+.pre-budget-modal .pb-grid-2col > .form-row,
+.pre-budget-modal .pb-grid-3col > .form-row {
+    padding-top: 12px !important;
+    margin-top:  0 !important;
+}
+
+/* Grid layouts — collapse to single column on narrow viewports so the
+   modal stays usable on tablets / phones. Larger row-gap so the 1-col
+   collapse on mobile keeps fields breathing too. */
+.pb-grid-2col {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 12px 20px !important;                     /* row-gap 12px · column-gap 20px (R8) */
+}
+.pb-grid-3col {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr 1fr !important;
+    gap: 12px 16px !important;                     /* row-gap 12px · column-gap 16px (R8) */
+}
+@media (max-width: 600px) {
+    .pb-grid-2col,
+    .pb-grid-3col {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Read-only end-date input — flat grey so the user knows it's derived,
+   not editable. */
+.pb-readonly {
+    background: #f1f5f9 !important;
+    color: #64748b !important;
+    cursor: not-allowed;
+    border-color: #e2e8f0 !important;
+}
+
+/* Live preview pill — gradient band + info icon + FY chip.
+   JS toggles inline style.display between 'flex' and 'none'; this rule
+   does NOT set display so the inline style always wins. align-items /
+   gap / background etc. only have effect when JS sets display:flex. */
+.pb-preview {
+    margin-top: 14px;
+    padding: 12px 16px;
+    background: linear-gradient(to right, #eff6ff, #f0f9ff);
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    align-items: center;
+    gap: 12px;
+    color: #1e3a8a;
+}
+.pb-preview-icon {
+    font-size: 1.2rem;
+    color: #1e40af;
+    flex-shrink: 0;
+}
+.pb-preview-text {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.95rem;
+    flex-wrap: wrap;
+}
+.pb-preview-label {
+    color: #475569;
+}
+.pb-preview-text strong {
+    color: #001866;
+    font-weight: 700;
+}
+.pb-preview-fy {
+    margin-left: 8px;
+    padding: 2px 10px;
+    background: #001866;
+    color: #ffffff;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.pb-preview-fy strong {
+    color: #ffffff;
+}
+
+/* Inputs — tighter border + navy focus ring so the form feels solid. */
+.pre-budget-modal .form-input,
+.pre-budget-modal .form-select {
+    font-size: 0.95rem;
+    padding: 10px 14px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 6px;
+    transition: border-color .15s, box-shadow .15s;
+    width: 100%;
+    box-sizing: border-box;
+}
+.pre-budget-modal .form-input:focus,
+.pre-budget-modal .form-select:focus {
+    outline: none;
+    border-color: #001866;
+    box-shadow: 0 0 0 3px rgba(0, 24, 102, 0.12);
+}
+
+/* Field labels + required asterisk.
+   - margin-top: 0 — vertical breathing room is now provided by the
+     containing .form-row's padding-top (see rule above). Padding never
+     collapses with the previous .form-row's margin-bottom, so the
+     visible gap actually equals 16 (margin) + 16 (padding) = 32px
+     instead of collapsing to 20px like the prior margin-on-label
+     approach did.
+   - margin-bottom: 10px keeps the label–input pair visually grouped. */
+.pre-budget-modal .form-row > label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #1e293b;
+    margin-top: 0;
+    margin-bottom: 10px;
+    display: block;
+    line-height: 1.4;
+}
+.pre-budget-modal .req {
+    color: #dc2626;
+    margin-left: 2px;
+    font-weight: 700;
+}
+
+/* Per-field error slot — JS toggles display:block/none. The min-height
+   keeps the form from jumping when an error appears or clears. */
+.pb-field-err {
+    color: #dc2626;
+    font-size: 0.78rem;
+    margin-top: 4px;
+    min-height: 16px;
+    display: none;
+}
+
+/* Global / network error slot — shown when the API returns an error
+   that's not field-specific, or when the Create-flow Draft guard fires. */
+.pb-global-err {
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 6px;
+    color: #b91c1c;
+    font-size: 0.85rem;
+    display: none;
+}
+
+
+/* ── SUB-ROW MODAL TABLES (2026-06-22) ──────────────────────────────
+   Used by the new brain/asset Add+Edit modals. Each parent (CT+name or
+   acct+name) can hold N sub-rows; each row's amount × qty becomes one
+   REQUEST_DETAIL row (brain spans K months → K rows / same ITEM_QTY).
+*/
+.bt-subrow-modal-body {
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+}
+
+.pb-subrow-section {
+    margin-top: 12px;
+    border-top: 1px solid var(--border, #e5e7eb);
+    padding-top: 16px;
+}
+
+.pb-subrow-section.pb-forecast-section {
+    background: rgba(245, 158, 11, 0.04);
+    border-left: 3px solid var(--warning, #f59e0b);
+    padding: 12px 16px;
+    border-radius: 6px;
+    border-top: none;
+    margin-top: 12px;
+}
+
+.pb-subrow-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.pb-subrow-head .pb-section-title {
+    flex: 1;
+    font-weight: 700;
+    color: var(--text-primary, #111);
+}
+
+.pb-section-hint {
+    color: var(--muted, #6b7280);
+    font-size: 12px;
+}
+
+.pb-add-subrow {
+    font-size: 12px !important;
+    padding: 6px 12px !important;
+}
+
+.pb-subrow-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 6px;
+}
+
+.pb-subrow-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+}
+
+.pb-subrow-table thead th {
+    background: var(--surface-alt, #f9fafb);
+    color: var(--text-secondary, #6b7280);
+    font-weight: 600;
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border, #e5e7eb);
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.pb-subrow-table tbody td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border, #f1f5f9);
+    vertical-align: top;
+}
+
+.pb-subrow-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.pb-subrow-table .pb-sr-input {
+    width: 100%;
+    min-width: 100px;
+    padding: 6px 8px !important;
+    font-size: 13px !important;
+}
+
+.pb-subrow-table .pb-sr-qty {
+    min-width: 60px;
+    max-width: 80px;
+}
+
+.pb-subrow-table .pb-sr-total,
+.pb-subrow-table .pb-sr-end {
+    font-weight: 600;
+    color: var(--text-primary, #111);
+    white-space: nowrap;
+    padding-top: 12px;
+}
+
+.pb-subrow-table .pb-sr-del {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--danger, #dc2626);
+    padding: 6px 10px;
+    border-radius: 4px;
+    transition: background 0.15s;
+}
+
+.pb-subrow-table .pb-sr-del:hover {
+    background: rgba(220, 38, 38, 0.08);
+}
+
+.pb-subrow-table .pb-sr-dup {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--navy, #1e3a5f);
+    padding: 6px 10px;
+    border-radius: 4px;
+    transition: background 0.15s;
+}
+
+.pb-subrow-table .pb-sr-dup:hover {
+    background: rgba(30, 58, 95, 0.08);
+}
+
+.pb-subrow-table .pb-cell-err {
+    border-color: var(--danger, #dc2626) !important;
+    background: rgba(220, 38, 38, 0.04);
+}
+
+.pb-cell-err-msg {
+    color: var(--danger, #dc2626);
+    font-size: 11px;
+    margin-top: 2px;
+    line-height: 1.3;
+}
+
+/* Asset Budget matrix — light-blue card (Phase 1 redesign). Scoped to
+   .pb-asset-budget-card so the Brain modal's own Budget section (still the
+   default sub-row table) is untouched. */
+.pb-asset-budget-card {
+    background: var(--bg-accent, #eef1fb);
+    border-left: 3px solid var(--border-accent, #001866);
+    border-radius: 0 10px 10px 0;
+    padding: 16px;
+}
+
+.pb-asset-budget-card .pb-subrow-table-wrap {
+    border: none;
+    border-radius: 0;
+}
+
+.pb-asset-budget-card .pb-subrow-table thead th {
+    background: transparent;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-accent, #001866);
+    border-bottom: 1.5px solid var(--border-accent, #001866);
+    padding: 10px;
+}
+
+.pb-asset-budget-card .pb-subrow-table tbody td {
+    padding: 10px;
+    font-size: 13px;
+}
+
+.pb-asset-budget-card .bt-am-inp {
+    background: var(--surface-2, #fff);
+}
+
+.pb-asset-budget-card .bt-am-golive-row td {
+    background: var(--surface-2, #fff);
+}
+
+.pb-asset-budget-card .bt-am-golive-row .bt-am-golive {
+    width: 100%;
+}
+
+.pb-asset-budget-card .bt-am-total-row td {
+    font-weight: 500;
+    font-size: 14px;
+    border-top: 1.5px solid var(--border-accent, #001866);
+    padding-top: 12px;
+}
+
+.pb-asset-budget-card .bt-am-total-row td:not(:first-child) {
+    text-align: right;
+}
+
+.pb-subrow-empty td {
+    color: var(--muted, #888);
+    text-align: center;
+    padding: 16px !important;
+    font-size: 13px;
+    font-style: italic;
+}
+
+.pb-subrow-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px;
+    color: var(--text-secondary, #6b7280);
+    font-size: 12px;
+}
+
+/* ── Name combobox for asset/brain edit modals (Stage 2) ────────────── */
+.bt-namebox { position: relative; }
+.bt-namebox .form-input { padding-right: 2rem; }
+.bt-namebox-caret {
+    position: absolute;
+    right: 0; top: 0; bottom: 0;
+    width: 2rem;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary, #6b7280);
+    font-size: .72rem;
+}
+.bt-namebox-caret:hover { color: var(--primary, #001866); }
+.bt-namebox-list {
+    position: absolute;
+    left: 0; right: 0;
+    top: calc(100% + 2px);
+    z-index: 9999;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-strong, #d0d5dd);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12);
+    max-height: 200px;
+    overflow-y: auto;
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+}
+.bt-namebox-list[hidden] { display: none; }
+.bt-namebox-list li {
+    padding: 7px 12px;
+    cursor: pointer;
+    font-size: .83rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.bt-namebox-list li:hover,
+.bt-namebox-list li[aria-selected="true"] { background: var(--primary-light, #eef1fb); }
+.bt-namebox-list li[data-new] {
+    border-top: 1px solid var(--border, #e5e7eb);
+    color: var(--text-secondary, #6b7280);
+    font-style: italic;
+}
