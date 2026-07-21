@@ -5,6 +5,7 @@
 // Instead, the two helpers we actually need — CallRefCursor and MapOracleType —
 // are duplicated as private members, exactly as the base class itself uses them.
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Domain.Entities.Budget;
 using Microsoft.Extensions.Configuration;
@@ -19,40 +20,33 @@ public sealed class OracleBudgetAccountRepository : IBudgetAccountRepository
 
     private readonly string                                  _connectionString;
     private readonly ILogger<OracleBudgetAccountRepository>  _logger;
+    private readonly IAppLogger                              _appLogger;
 
     public OracleBudgetAccountRepository(
         IConfiguration                                  configuration,
-        ILogger<OracleBudgetAccountRepository>          logger)
+        ILogger<OracleBudgetAccountRepository>          logger,
+        IAppLogger                                      appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     public async Task<IReadOnlyList<BudgetAccount>> GetAllAsync(CancellationToken ct = default)
     {
-        try
+        return await Task.Run(() =>
         {
-            return await Task.Run(() =>
-            {
-                var dt = CallRefCursor(
-                    "PKG_BUDGET_SMARTREP_MANAGE.GET_ALL_ACC",
-                    new Dictionary<string, object?> { { "p_result", null } });
+            var dt = CallRefCursor(
+                "PKG_BUDGET_SMARTREP_MANAGE.GET_ALL_ACC",
+                new Dictionary<string, object?> { { "p_result", null } });
 
-                _logger.LogInformation("GET_ALL_ACC returned {Count} rows", dt.Rows.Count);
+            var list = new List<BudgetAccount>(dt.Rows.Count);
+            foreach (DataRow row in dt.Rows)
+                list.Add(MapRow(row));
 
-                var list = new List<BudgetAccount>(dt.Rows.Count);
-                foreach (DataRow row in dt.Rows)
-                    list.Add(MapRow(row));
-
-                return list;
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "GET_ALL_ACC: Oracle error");
-            throw;
-        }
+            return list;
+        }, ct);
     }
 
     private static BudgetAccount MapRow(DataRow row)
@@ -97,12 +91,25 @@ public sealed class OracleBudgetAccountRepository : IBudgetAccountRepository
             cmd.Parameters.Add(p);
         }
 
-        conn.Open();
-        using var reader = cmd.ExecuteReader();
-        var dt = new DataTable();
-        dt.Load(reader);
-        return dt;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            conn.Open();
+            using var reader = cmd.ExecuteReader();
+            var dt = new DataTable();
+            dt.Load(reader);
+            _appLogger.DbCall(nameof(OracleBudgetAccountRepository), procedureName, InputParams(parameters), dt.Rows.Count, sw.Elapsed);
+            return dt;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetAccountRepository), procedureName, InputParams(parameters), ex);
+            throw;
+        }
     }
+
+    private static Dictionary<string, object?> InputParams(Dictionary<string, object?> parameters) =>
+        parameters.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static OracleDbType MapOracleType(object value) => value switch
     {

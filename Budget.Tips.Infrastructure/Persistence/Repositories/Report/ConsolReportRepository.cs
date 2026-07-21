@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -11,16 +12,19 @@ public sealed class ConsolReportRepository : IConsolReportRepository
     private readonly string _connectionString;
     private readonly ILogger<ConsolReportRepository> _logger;
     private readonly IConsolExcelGenerator _excel;
+    private readonly IAppLogger _appLogger;
 
     public ConsolReportRepository(
         IConfiguration configuration,
         ILogger<ConsolReportRepository> logger,
-        IConsolExcelGenerator excel)
+        IConsolExcelGenerator excel,
+        IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
         _excel  = excel;
+        _appLogger = appLogger;
     }
 
     public async Task<byte[]> GetReportAsync(
@@ -81,7 +85,6 @@ public sealed class ConsolReportRepository : IConsolReportRepository
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Oracle error in GetReportAsync: {Message}", ex.Message);
             throw new ApplicationException($"Database error: {ex.Message}", ex);
         }
     }
@@ -117,11 +120,22 @@ public sealed class ConsolReportRepository : IConsolReportRepository
             cmd.Parameters.Add(oracleParam);
         }
 
-        conn.Open();
-        using var reader = cmd.ExecuteReader();
-        var dt = new DataTable();
-        dt.Load(reader);
-        return dt;
+        var inputParams = parameters.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            conn.Open();
+            using var reader = cmd.ExecuteReader();
+            var dt = new DataTable();
+            dt.Load(reader);
+            _appLogger.DbCall(nameof(ConsolReportRepository), procedureName, inputParams, dt.Rows.Count, sw.Elapsed);
+            return dt;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(ConsolReportRepository), procedureName, inputParams, ex);
+            throw;
+        }
     }
 
     private static OracleDbType GetOracleDbType(object value) => value switch

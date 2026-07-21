@@ -6,6 +6,7 @@
 // The two helpers we actually need — CallRefCursor and MapOracleType — are duplicated
 // as private members, exactly as the base class itself uses them.
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Domain.Entities.Budget;
 using Budget.Tips.Domain.ValueObjects.Budget;
@@ -20,6 +21,7 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
     private const int CommandTimeout = 120;
 
     private readonly string                                  _connectionString;
+    private readonly IAppLogger                              _appLogger;
     // Comma-separated baseline FILE_IDs (config keys BudgetBaseline:FileIdMain / :FileIdActual) —
     // see GetFileScopedProjectKeysAsync. FileIdMain ("900000") scopes BUDGET_SMARTREP_BUDGETDETAIL;
     // FileIdActual ("900001") scopes BUDGET_SMARTREP_ACTUALDETAIL via a third union branch, so
@@ -31,50 +33,38 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
 
     public OracleBudgetProjectRepository(
         IConfiguration                           configuration,
-        ILogger<OracleBudgetProjectRepository>   logger)
+        ILogger<OracleBudgetProjectRepository>   logger,
+        IAppLogger                               appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _baselineFileIdMain   = configuration["BudgetBaseline:FileIdMain"]   ?? "";
         _baselineFileIdActual = configuration["BudgetBaseline:FileIdActual"] ?? "";
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     public async Task<IReadOnlyList<BudgetProject>> GetByMapAndTypeAndYearAsync(
         long mapId, BudgetTypeCode budgetType, int periodYear, CancellationToken ct = default)
     {
-        try
+        return await Task.Run(() =>
         {
-            return await Task.Run(() =>
-            {
-                var dt = CallRefCursor(
-                    "PKG_BUDGET_SMARTREP_MANAGE.GET_PROJECT_BY_YEAR_WEBAPP",
-                    new Dictionary<string, object?>
-                    {
-                        { "p_map_id",      mapId                  },
-                        { "p_budget_type", budgetType.ToDbValue() },
-                        { "p_period_year", periodYear             },
-                        { "p_result",      null                   },
-                    });
+            var dt = CallRefCursor(
+                "PKG_BUDGET_SMARTREP_MANAGE.GET_PROJECT_BY_YEAR_WEBAPP",
+                new Dictionary<string, object?>
+                {
+                    { "p_map_id",      mapId                  },
+                    { "p_budget_type", budgetType.ToDbValue() },
+                    { "p_period_year", periodYear             },
+                    { "p_result",      null                   },
+                });
 
-                _logger.LogInformation(
-                    "GET_PROJECT_BY_YEAR_WEBAPP returned {Count} rows for mapId={MapId} type={Type} year={Year}",
-                    dt.Rows.Count, mapId, budgetType, periodYear);
+            var list = new List<BudgetProject>(dt.Rows.Count);
+            foreach (DataRow row in dt.Rows)
+                list.Add(MapRow(row, mapId));
 
-                var list = new List<BudgetProject>(dt.Rows.Count);
-                foreach (DataRow row in dt.Rows)
-                    list.Add(MapRow(row, mapId));
-
-                return (IReadOnlyList<BudgetProject>)list;
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "GET_PROJECT_BY_YEAR_WEBAPP: Oracle error for mapId={MapId} type={Type} year={Year}",
-                mapId, budgetType, periodYear);
-            throw;
-        }
+            return (IReadOnlyList<BudgetProject>)list;
+        }, ct);
     }
 
     // ── GetProjectsUpToYearAsync (direct view read — VW_BUDGET_SR_PROJECT_BY_YEAR) ──
@@ -113,20 +103,32 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
             for (int i = 0; i < mapIds!.Count; i++)
                 cmd.Parameters.Add(":m" + i, OracleDbType.Int64).Value = mapIds[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        var list = new List<BudgetProject>();
-        while (await rdr.ReadAsync(ct))
+        var keyParams = new { fiscalYear, mapIdScope = hasScope ? mapIds!.Count : (int?)null };
+        var sw = Stopwatch.StartNew();
+        List<BudgetProject> list;
+        try
         {
-            var code = rdr.IsDBNull(2) ? "" : rdr.GetString(2).Trim();
-            var name = rdr.IsDBNull(3) ? "" : rdr.GetString(3);
-            if (name.Length == 0 && code == "BAU") name = "BAU";
-            list.Add(new BudgetProject
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            list = new List<BudgetProject>();
+            while (await rdr.ReadAsync(ct))
             {
-                MapId       = rdr.GetInt64(0),
-                BudgetType  = rdr.IsDBNull(1) ? "" : rdr.GetString(1).Trim(),
-                ProjectCode = code,
-                ProjectName = name,
-            });
+                var code = rdr.IsDBNull(2) ? "" : rdr.GetString(2).Trim();
+                var name = rdr.IsDBNull(3) ? "" : rdr.GetString(3);
+                if (name.Length == 0 && code == "BAU") name = "BAU";
+                list.Add(new BudgetProject
+                {
+                    MapId       = rdr.GetInt64(0),
+                    BudgetType  = rdr.IsDBNull(1) ? "" : rdr.GetString(1).Trim(),
+                    ProjectCode = code,
+                    ProjectName = name,
+                });
+            }
+            _appLogger.DbCall(nameof(OracleBudgetProjectRepository), "SELECT VW_BUDGET_SR_PROJECT_BY_YEAR+LIST", keyParams, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetProjectRepository), "SELECT VW_BUDGET_SR_PROJECT_BY_YEAR+LIST", keyParams, ex);
+            throw;
         }
 
         _logger.LogInformation(
@@ -215,13 +217,24 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
                 cmd.Parameters.Add(":m" + i, OracleDbType.Int64).Value = mapIdsList[i];
         cmd.Parameters.Add(":minFileId", OracleDbType.Int64).Value = minFileId;
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var keyParams = new { fileIds, actualFileIds, minFileId, mapIdScope = hasScope ? mapIdsList!.Count : (int?)null };
+        var sw = Stopwatch.StartNew();
         var keys = new HashSet<(long, string)>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var mapId = rdr.GetInt64(0);
-            var code  = rdr.IsDBNull(1) ? "" : rdr.GetString(1).Trim().ToUpperInvariant();
-            keys.Add((mapId, code));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var mapId = rdr.GetInt64(0);
+                var code  = rdr.IsDBNull(1) ? "" : rdr.GetString(1).Trim().ToUpperInvariant();
+                keys.Add((mapId, code));
+            }
+            _appLogger.DbCall(nameof(OracleBudgetProjectRepository), "SELECT BUDGETDETAIL+PROJECT+ACTUALDETAIL keys", keyParams, keys.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetProjectRepository), "SELECT BUDGETDETAIL+PROJECT+ACTUALDETAIL keys", keyParams, ex);
+            throw;
         }
 
         _logger.LogInformation(
@@ -275,12 +288,25 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
             cmd.Parameters.Add(p);
         }
 
-        conn.Open();
-        using var reader = cmd.ExecuteReader();
-        var dt = new DataTable();
-        dt.Load(reader);
-        return dt;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            conn.Open();
+            using var reader = cmd.ExecuteReader();
+            var dt = new DataTable();
+            dt.Load(reader);
+            _appLogger.DbCall(nameof(OracleBudgetProjectRepository), procedureName, InputParams(parameters), dt.Rows.Count, sw.Elapsed);
+            return dt;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetProjectRepository), procedureName, InputParams(parameters), ex);
+            throw;
+        }
     }
+
+    private static Dictionary<string, object?> InputParams(Dictionary<string, object?> parameters) =>
+        parameters.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static OracleDbType MapOracleType(object value) => value switch
     {

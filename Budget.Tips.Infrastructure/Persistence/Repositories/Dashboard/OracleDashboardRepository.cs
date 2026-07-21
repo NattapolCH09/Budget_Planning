@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.Helpers;
 using Budget.Tips.Application.Queries.Dashboard;
@@ -14,13 +15,16 @@ public sealed class OracleDashboardRepository : IDashboardRepository
     private readonly ILogger<OracleDashboardRepository> _logger;
     private readonly long[]                              _baselineFileIdsMain;
     private readonly long[]                              _baselineFileIdsActual;
+    private readonly IAppLogger                           _appLogger;
 
     public OracleDashboardRepository(
         IConfiguration                          cfg,
-        ILogger<OracleDashboardRepository>      logger)
+        ILogger<OracleDashboardRepository>      logger,
+        IAppLogger                               appLogger)
     {
         _connStr = cfg["ConnectionStrings:Oracle"]!;
         _logger  = logger;
+        _appLogger = appLogger;
 
         // Same config key OracleBudgetWizardRepository reads for its "p_file_ids_main"
         // proc param (BUDGETDETAIL + CONTRACTDETAIL baseline scope). Parsed to long[] here
@@ -188,21 +192,31 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         cmd.Parameters.Add(":projNull",    OracleDbType.Int32).Value    = projectCode is null ? 1 : 0;
         cmd.Parameters.Add(":projectCode", OracleDbType.Varchar2).Value = projectCode ?? (object)DBNull.Value;
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashRequestRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            list.Add(new DashRequestRow(
-                RequestId:     rdr.GetInt64(0),
-                MapId:         rdr.GetInt64(1),
-                DeptName:      rdr.IsDBNull(2) ? ""   : rdr.GetString(2),
-                FiscalYear:    rdr.GetInt32(3),
-                BudgetType:    rdr.IsDBNull(4) ? ""   : rdr.GetString(4),
-                ProjectCode:   rdr.IsDBNull(5) ? null : rdr.GetString(5),
-                ProjectName:   rdr.IsDBNull(6) ? null : rdr.GetString(6),
-                Status:        rdr.IsDBNull(7) ? ""   : rdr.GetString(7),
-                TotalBudget:   rdr.IsDBNull(8) ? 0m   : rdr.GetDecimal(8),
-                TotalForecast: rdr.IsDBNull(9) ? 0m   : rdr.GetDecimal(9)));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                list.Add(new DashRequestRow(
+                    RequestId:     rdr.GetInt64(0),
+                    MapId:         rdr.GetInt64(1),
+                    DeptName:      rdr.IsDBNull(2) ? ""   : rdr.GetString(2),
+                    FiscalYear:    rdr.GetInt32(3),
+                    BudgetType:    rdr.IsDBNull(4) ? ""   : rdr.GetString(4),
+                    ProjectCode:   rdr.IsDBNull(5) ? null : rdr.GetString(5),
+                    ProjectName:   rdr.IsDBNull(6) ? null : rdr.GetString(6),
+                    Status:        rdr.IsDBNull(7) ? ""   : rdr.GetString(7),
+                    TotalBudget:   rdr.IsDBNull(8) ? 0m   : rdr.GetDecimal(8),
+                    TotalForecast: rdr.IsDBNull(9) ? 0m   : rdr.GetDecimal(9)));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT BUDGET_REQUEST (dashboard)", new { fiscalYear, budgetType, projectCode, statusGroup }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT BUDGET_REQUEST (dashboard)", new { fiscalYear, budgetType, projectCode, statusGroup }, ex);
+            throw;
         }
         return list;
     }
@@ -248,14 +262,24 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < _baselineFileIdsActual.Length; i++)
             cmd.Parameters.Add($":f{i}", OracleDbType.Int64).Value = _baselineFileIdsActual[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashActualMonthRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var month = rdr.IsDBNull(0) ? 0    : rdr.GetInt32(0);
-            var amt   = rdr.IsDBNull(1) ? 0m   : rdr.GetDecimal(1);
-            if (month >= 1 && month <= 12)
-                list.Add(new DashActualMonthRow(month, amt));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var month = rdr.IsDBNull(0) ? 0    : rdr.GetInt32(0);
+                var amt   = rdr.IsDBNull(1) ? 0m   : rdr.GetDecimal(1);
+                if (month >= 1 && month <= 12)
+                    list.Add(new DashActualMonthRow(month, amt));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT ACTUALDETAIL (monthly)", new { fiscalYear }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT ACTUALDETAIL (monthly)", new { fiscalYear }, ex);
+            throw;
         }
         return list;
     }
@@ -287,15 +311,25 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < requestIds.Count; i++)
             cmd.Parameters.Add($":rid{i}", OracleDbType.Int64).Value = requestIds[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashForecastDetailRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var reqId = rdr.IsDBNull(0) ? 0L  : rdr.GetInt64(0);
-            var ft    = rdr.IsDBNull(1) ? 0   : rdr.GetInt32(1);
-            var amt   = rdr.IsDBNull(2) ? 0m  : rdr.GetDecimal(2);
-            if (reqId > 0 && ft >= 1 && ft <= 3)
-                list.Add(new DashForecastDetailRow(reqId, ft, amt));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var reqId = rdr.IsDBNull(0) ? 0L  : rdr.GetInt64(0);
+                var ft    = rdr.IsDBNull(1) ? 0   : rdr.GetInt32(1);
+                var amt   = rdr.IsDBNull(2) ? 0m  : rdr.GetDecimal(2);
+                if (reqId > 0 && ft >= 1 && ft <= 3)
+                    list.Add(new DashForecastDetailRow(reqId, ft, amt));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT REQUEST_DETAIL (Y1/Y2/Y3)", new { requestCount = requestIds.Count }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT REQUEST_DETAIL (Y1/Y2/Y3)", new { requestCount = requestIds.Count }, ex);
+            throw;
         }
         return list;
     }
@@ -323,13 +357,23 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < requestIds.Count; i++)
             cmd.Parameters.Add($":rid{i}", OracleDbType.Int64).Value = requestIds[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        while (await rdr.ReadAsync(ct))
+        var sw = Stopwatch.StartNew();
+        try
         {
-            var month = rdr.IsDBNull(0) ? 0  : rdr.GetInt32(0);
-            var amt   = rdr.IsDBNull(1) ? 0m : rdr.GetDecimal(1);
-            if (month >= 1 && month <= 12)
-                result[month - 1] += amt;
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var month = rdr.IsDBNull(0) ? 0  : rdr.GetInt32(0);
+                var amt   = rdr.IsDBNull(1) ? 0m : rdr.GetDecimal(1);
+                if (month >= 1 && month <= 12)
+                    result[month - 1] += amt;
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT REQUEST_DETAIL (monthly forecast)", new { requestCount = requestIds.Count }, result.Count(v => v != 0m), sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT REQUEST_DETAIL (monthly forecast)", new { requestCount = requestIds.Count }, ex);
+            throw;
         }
         return result;
     }
@@ -361,14 +405,24 @@ public sealed class OracleDashboardRepository : IDashboardRepository
             for (int i = 0; i < mapIds!.Count; i++)
                 cmd.Parameters.Add($":m{i}", OracleDbType.Int64).Value = mapIds[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashProjectRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var code = rdr.IsDBNull(0) ? null : rdr.GetString(0);
-            var name = rdr.IsDBNull(1) ? null : rdr.GetString(1);
-            if (!string.IsNullOrEmpty(code))
-                list.Add(new DashProjectRow(code, name));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var code = rdr.IsDBNull(0) ? null : rdr.GetString(0);
+                var name = rdr.IsDBNull(1) ? null : rdr.GetString(1);
+                if (!string.IsNullOrEmpty(code))
+                    list.Add(new DashProjectRow(code, name));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT VW_BUDGET_SR_PROJECT_BY_YEAR (dashboard)", new { fiscalYear }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT VW_BUDGET_SR_PROJECT_BY_YEAR (dashboard)", new { fiscalYear }, ex);
+            throw;
         }
         return list;
     }
@@ -386,14 +440,24 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         using var cmd = new OracleCommand(sql, con);
         cmd.BindByName = true;
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashDeptRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var mapId = rdr.IsDBNull(0) ? 0L : rdr.GetInt64(0);
-            var name  = rdr.IsDBNull(1) ? "" : rdr.GetString(1);
-            if (mapId > 0)
-                list.Add(new DashDeptRow(mapId, name));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var mapId = rdr.IsDBNull(0) ? 0L : rdr.GetInt64(0);
+                var name  = rdr.IsDBNull(1) ? "" : rdr.GetString(1);
+                if (mapId > 0)
+                    list.Add(new DashDeptRow(mapId, name));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT VW_BUDGET_SR_DEPARTMENT_LIST (dashboard)", null, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT VW_BUDGET_SR_DEPARTMENT_LIST (dashboard)", null, ex);
+            throw;
         }
         return list;
     }
@@ -444,8 +508,20 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         cmd.Parameters.Add(":projNull",    OracleDbType.Int32).Value    = projectCode is null ? 1 : 0;
         cmd.Parameters.Add(":projectCode", OracleDbType.Varchar2).Value = projectCode ?? (object)DBNull.Value;
 
-        var result = await cmd.ExecuteScalarAsync(ct);
-        return result is null or DBNull ? 0m : Convert.ToDecimal(result);
+        var keyParams = new { fiscalYear, budgetType, projectCode, statusGroup };
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var result = await cmd.ExecuteScalarAsync(ct);
+            var total  = result is null or DBNull ? 0m : Convert.ToDecimal(result);
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT SUM BUDGET_REQUEST.TOTAL_BUDGET (all statuses)", keyParams, 1, sw.Elapsed);
+            return total;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT SUM BUDGET_REQUEST.TOTAL_BUDGET (all statuses)", keyParams, ex);
+            throw;
+        }
     }
 
     // ── Legacy budget total (BUDGET_SMARTREP_BUDGETDETAIL) ──────────────────
@@ -492,8 +568,19 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < _baselineFileIdsMain.Length; i++)
             cmd.Parameters.Add($":f{i}", OracleDbType.Int64).Value = _baselineFileIdsMain[i];
 
-        var result = await cmd.ExecuteScalarAsync(ct);
-        return result is null or DBNull ? 0m : Convert.ToDecimal(result);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var result = await cmd.ExecuteScalarAsync(ct);
+            var total  = result is null or DBNull ? 0m : Convert.ToDecimal(result);
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT SUM BUDGETDETAIL (legacy total)", new { fiscalYear }, 1, sw.Elapsed);
+            return total;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT SUM BUDGETDETAIL (legacy total)", new { fiscalYear }, ex);
+            throw;
+        }
     }
 
     // ── Query 2g: Total Budget KPI — current-year (fy-1) approved budget ────
@@ -537,8 +624,19 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < _baselineFileIdsMain.Length; i++)
             cmd.Parameters.Add($":f{i}", OracleDbType.Int64).Value = _baselineFileIdsMain[i];
 
-        var result = await cmd.ExecuteScalarAsync(ct);
-        return result is null or DBNull ? 0m : Convert.ToDecimal(result);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var result = await cmd.ExecuteScalarAsync(ct);
+            var total  = result is null or DBNull ? 0m : Convert.ToDecimal(result);
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT SUM BUDGETDETAIL (current year approved)", new { currentYear }, 1, sw.Elapsed);
+            return total;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT SUM BUDGETDETAIL (current year approved)", new { currentYear }, ex);
+            throw;
+        }
     }
 
     // ── Query 2h: 2026 (fy-1) Budget per (MapId, ProjectCode) — table BUDGET column ──────
@@ -584,15 +682,25 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < _baselineFileIdsMain.Length; i++)
             cmd.Parameters.Add($":f{i}", OracleDbType.Int64).Value = _baselineFileIdsMain[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashCurrentYearRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var mapId = rdr.IsDBNull(0) ? 0L   : rdr.GetInt64(0);
-            var code  = rdr.IsDBNull(1) ? null : rdr.GetString(1);
-            var amt   = rdr.IsDBNull(2) ? 0m   : rdr.GetDecimal(2);
-            if (mapId > 0)
-                list.Add(new DashCurrentYearRow(mapId, code, amt));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var mapId = rdr.IsDBNull(0) ? 0L   : rdr.GetInt64(0);
+                var code  = rdr.IsDBNull(1) ? null : rdr.GetString(1);
+                var amt   = rdr.IsDBNull(2) ? 0m   : rdr.GetDecimal(2);
+                if (mapId > 0)
+                    list.Add(new DashCurrentYearRow(mapId, code, amt));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT BUDGETDETAIL (current year grouped)", new { currentYear }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT BUDGETDETAIL (current year grouped)", new { currentYear }, ex);
+            throw;
         }
         return list;
     }
@@ -638,15 +746,25 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         for (int i = 0; i < _baselineFileIdsActual.Length; i++)
             cmd.Parameters.Add($":f{i}", OracleDbType.Int64).Value = _baselineFileIdsActual[i];
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        var sw = Stopwatch.StartNew();
         var list = new List<DashCurrentYearRow>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var mapId = rdr.IsDBNull(0) ? 0L   : rdr.GetInt64(0);
-            var code  = rdr.IsDBNull(1) ? null : rdr.GetString(1);
-            var amt   = rdr.IsDBNull(2) ? 0m   : rdr.GetDecimal(2);
-            if (mapId > 0)
-                list.Add(new DashCurrentYearRow(mapId, code, amt));
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                var mapId = rdr.IsDBNull(0) ? 0L   : rdr.GetInt64(0);
+                var code  = rdr.IsDBNull(1) ? null : rdr.GetString(1);
+                var amt   = rdr.IsDBNull(2) ? 0m   : rdr.GetDecimal(2);
+                if (mapId > 0)
+                    list.Add(new DashCurrentYearRow(mapId, code, amt));
+            }
+            _appLogger.DbCall(nameof(OracleDashboardRepository), "SELECT ACTUALDETAIL (current year grouped)", new { currentYear }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleDashboardRepository), "SELECT ACTUALDETAIL (current year grouped)", new { currentYear }, ex);
+            throw;
         }
         return list;
     }

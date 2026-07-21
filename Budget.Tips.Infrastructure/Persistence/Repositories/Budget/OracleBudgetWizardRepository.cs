@@ -9,6 +9,7 @@
 //   DataReader column name look-ups, so a quick smoke test is essential after
 //   wiring to a live Oracle instance.
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Domain.Entities.Budget.Wizard;
 using Microsoft.Extensions.Configuration;
@@ -32,16 +33,19 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
     private readonly string?                               _baselineFileIdMain;
     private readonly string?                               _baselineFileIdActual;
     private readonly ILogger<OracleBudgetWizardRepository> _logger;
+    private readonly IAppLogger                            _appLogger;
 
     public OracleBudgetWizardRepository(
         IConfiguration                          configuration,
-        ILogger<OracleBudgetWizardRepository>   logger)
+        ILogger<OracleBudgetWizardRepository>   logger,
+        IAppLogger                              appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _baselineFileIdMain   = configuration["BudgetBaseline:FileIdMain"];
         _baselineFileIdActual = configuration["BudgetBaseline:FileIdActual"];
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     public async Task<BudgetWizardDetail> LoadDetailAsync(
@@ -50,45 +54,30 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         int               periodYear,
         CancellationToken ct = default)
     {
-        try
+        return await Task.Run(() =>
         {
-            return await Task.Run(() =>
+            var (dtMain, dtBrain, dtAsset) = CallTripleRefCursor(mapId, projectCode, periodYear);
+            var currentRows = MapMainNullable(dtMain);
+
+            var needsFallback = currentRows.Any(r =>
+                r.ForecastY1 == null || r.ForecastY2 == null || r.ForecastY3 == null);
+
+            Dictionary<(string, int), MainRowRaw>? prevLookup = null;
+            if (needsFallback)
             {
-                var (dtMain, dtBrain, dtAsset) = CallTripleRefCursor(mapId, projectCode, periodYear);
-                var currentRows = MapMainNullable(dtMain);
+                var (dtPrev, _, _) = CallTripleRefCursor(mapId, projectCode, periodYear - 1);
+                prevLookup = BuildLookup(MapMainNullable(dtPrev));
+            }
 
-                var needsFallback = currentRows.Any(r =>
-                    r.ForecastY1 == null || r.ForecastY2 == null || r.ForecastY3 == null);
+            var resolvedMain = ApplyFallbackAndResolve(currentRows, prevLookup);
 
-                Dictionary<(string, int), MainRowRaw>? prevLookup = null;
-                if (needsFallback)
-                {
-                    var (dtPrev, _, _) = CallTripleRefCursor(mapId, projectCode, periodYear - 1);
-                    prevLookup = BuildLookup(MapMainNullable(dtPrev));
-                }
-
-                var resolvedMain = ApplyFallbackAndResolve(currentRows, prevLookup);
-
-                _logger.LogInformation(
-                    "{Proc} returned main={M} brain={B} asset={A} for mapId={MapId} project={Project} year={Year}",
-                    ProcName, dtMain.Rows.Count, dtBrain.Rows.Count, dtAsset.Rows.Count,
-                    mapId, projectCode, periodYear);
-
-                return new BudgetWizardDetail
-                {
-                    Main  = resolvedMain,
-                    Brain = MapBrain(dtBrain),
-                    Asset = MapAsset(dtAsset),
-                };
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "{Proc}: Oracle error for mapId={MapId} project={Project} year={Year}",
-                ProcName, mapId, projectCode, periodYear);
-            throw;
-        }
+            return new BudgetWizardDetail
+            {
+                Main  = resolvedMain,
+                Brain = MapBrain(dtBrain),
+                Asset = MapAsset(dtAsset),
+            };
+        }, ct);
     }
 
     // ── Oracle call ─────────────────────────────────────────────────────────────
@@ -129,26 +118,40 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         cmd.Parameters.Add(brainParam);
         cmd.Parameters.Add(assetParam);
 
-        conn.Open();
-        // ExecuteNonQuery — Oracle returns each RefCursor via a separate OUT parameter,
-        // NOT as a result set on the reader. ExecuteReader would only expose the first
-        // cursor (and NextResult() throws ORA-50045 on Oracle MDA for subsequent ones).
-        cmd.ExecuteNonQuery();
+        var keyParams = new { mapId, projectCode, periodYear };
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            conn.Open();
+            // ExecuteNonQuery — Oracle returns each RefCursor via a separate OUT parameter,
+            // NOT as a result set on the reader. ExecuteReader would only expose the first
+            // cursor (and NextResult() throws ORA-50045 on Oracle MDA for subsequent ones).
+            cmd.ExecuteNonQuery();
 
-        var dtMain  = new DataTable();
-        var dtBrain = new DataTable();
-        var dtAsset = new DataTable();
+            var dtMain  = new DataTable();
+            var dtBrain = new DataTable();
+            var dtAsset = new DataTable();
 
-        using (var r = ((OracleRefCursor)mainParam.Value).GetDataReader())
-            dtMain.Load(r);
+            using (var r = ((OracleRefCursor)mainParam.Value).GetDataReader())
+                dtMain.Load(r);
 
-        using (var r = ((OracleRefCursor)brainParam.Value).GetDataReader())
-            dtBrain.Load(r);
+            using (var r = ((OracleRefCursor)brainParam.Value).GetDataReader())
+                dtBrain.Load(r);
 
-        using (var r = ((OracleRefCursor)assetParam.Value).GetDataReader())
-            dtAsset.Load(r);
+            using (var r = ((OracleRefCursor)assetParam.Value).GetDataReader())
+                dtAsset.Load(r);
 
-        return (dtMain, dtBrain, dtAsset);
+            _appLogger.DbCall(nameof(OracleBudgetWizardRepository), ProcName,
+                new { mapId, projectCode, periodYear, mainRows = dtMain.Rows.Count, brainRows = dtBrain.Rows.Count, assetRows = dtAsset.Rows.Count },
+                dtMain.Rows.Count + dtBrain.Rows.Count + dtAsset.Rows.Count, sw.Elapsed);
+
+            return (dtMain, dtBrain, dtAsset);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetWizardRepository), ProcName, keyParams, ex);
+            throw;
+        }
     }
 
     // ── Row mappers ─────────────────────────────────────────────────────────────
@@ -303,41 +306,44 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
             "  AND  SYSDATE BETWEEN EFFECTIVE_START_DATE AND EFFECTIVE_END_DATE " +
             "ORDER BY DEPT_CODE";
 
-        try
+        return await Task.Run(() =>
         {
-            return await Task.Run(() =>
+            using var conn = new OracleConnection(_connectionString);
+            using var cmd  = new OracleCommand(sql, conn)
             {
-                using var conn = new OracleConnection(_connectionString);
-                using var cmd  = new OracleCommand(sql, conn)
-                {
-                    CommandType = System.Data.CommandType.Text,
-                    BindByName  = true,
-                };
-                cmd.Parameters.Add(new OracleParameter("p_map_id", OracleDbType.Int64) { Value = mapId });
-                conn.Open();
+                CommandType = System.Data.CommandType.Text,
+                BindByName  = true,
+            };
+            cmd.Parameters.Add(new OracleParameter("p_map_id", OracleDbType.Int64) { Value = mapId });
 
-                var codes = new List<string>();
+            var sw = Stopwatch.StartNew();
+            List<string> codes;
+            try
+            {
+                conn.Open();
+                codes = new List<string>();
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
                     if (!reader.IsDBNull(0))
                         codes.Add(reader.GetString(0));
                 }
+                _appLogger.DbCall(nameof(OracleBudgetWizardRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE", new { mapId }, codes.Count, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OracleBudgetWizardRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE", new { mapId }, ex);
+                throw;
+            }
 
-                if (codes.Count == 0)
-                {
-                    _logger.LogWarning("GetCurrentDeptCodeAsync: no active DEPT_CODE found for MAP_ID={MapId}", mapId);
-                    return string.Empty;
-                }
+            if (codes.Count == 0)
+            {
+                _logger.LogWarning("GetCurrentDeptCodeAsync: no active DEPT_CODE found for MAP_ID={MapId}", mapId);
+                return string.Empty;
+            }
 
-                return string.Join(", ", codes);
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "GetCurrentDeptCodeAsync: Oracle error for MAP_ID={MapId}", mapId);
-            throw;
-        }
+            return string.Join(", ", codes);
+        }, ct);
     }
 
     public async Task<string?> GetProjectNameAsync(
@@ -356,38 +362,41 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
                   $"  AND  DEPARTMENT_CODE IN ({inParams}) " +
                   $"  AND  ROWNUM          = 1";
 
-        try
+        var keyParams = new { projectCode, deptCodeCount = deptCodes.Count };
+        return await Task.Run(() =>
         {
-            return await Task.Run(() =>
+            using var conn = new OracleConnection(_connectionString);
+            using var cmd  = new OracleCommand(sql, conn)
             {
-                using var conn = new OracleConnection(_connectionString);
-                using var cmd  = new OracleCommand(sql, conn)
-                {
-                    CommandType = System.Data.CommandType.Text,
-                    BindByName  = true,
-                };
-                cmd.Parameters.Add(new OracleParameter("p_project_code", OracleDbType.Varchar2) { Value = projectCode.Trim() });
-                for (var i = 0; i < deptCodes.Count; i++)
-                    cmd.Parameters.Add(new OracleParameter($"p_dept_{i}", OracleDbType.Varchar2) { Value = deptCodes[i].Trim() });
+                CommandType = System.Data.CommandType.Text,
+                BindByName  = true,
+            };
+            cmd.Parameters.Add(new OracleParameter("p_project_code", OracleDbType.Varchar2) { Value = projectCode.Trim() });
+            for (var i = 0; i < deptCodes.Count; i++)
+                cmd.Parameters.Add(new OracleParameter($"p_dept_{i}", OracleDbType.Varchar2) { Value = deptCodes[i].Trim() });
 
+            var sw = Stopwatch.StartNew();
+            string? name;
+            try
+            {
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
-                if (reader.Read() && !reader.IsDBNull(0))
-                    return (string?)reader.GetString(0);
+                name = reader.Read() && !reader.IsDBNull(0) ? reader.GetString(0) : null;
+                _appLogger.DbCall(nameof(OracleBudgetWizardRepository), "SELECT PROJECT.PROJECT_NAME", keyParams, name is null ? 0 : 1, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OracleBudgetWizardRepository), "SELECT PROJECT.PROJECT_NAME", keyParams, ex);
+                throw;
+            }
 
+            if (name is null)
                 _logger.LogWarning(
                     "GetProjectNameAsync: PROJECT_NAME not found for PROJECT_CODE={ProjectCode} (orphan row expected — L5)",
                     projectCode);
-                return null;
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "GetProjectNameAsync: Oracle error for PROJECT_CODE={ProjectCode} SQL={Sql}",
-                projectCode, sql);
-            throw;
-        }
+
+            return name;
+        }, ct);
     }
 
     // ── Null-safe column readers ────────────────────────────────────────────────

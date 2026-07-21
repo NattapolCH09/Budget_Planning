@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.Models.Mail;
 using Microsoft.Extensions.Configuration;
@@ -17,14 +18,17 @@ public sealed class OracleMailTemplateRepository : IMailTemplateRepository
 
     private readonly string _connectionString;
     private readonly ILogger<OracleMailTemplateRepository> _logger;
+    private readonly IAppLogger _appLogger;
 
     public OracleMailTemplateRepository(
         IConfiguration configuration,
-        ILogger<OracleMailTemplateRepository> logger)
+        ILogger<OracleMailTemplateRepository> logger,
+        IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     public async Task<MailTemplate?> GetAsync(string eventCode, CancellationToken ct = default)
@@ -34,6 +38,7 @@ SELECT EVENT_CODE, SUBJECT, BODY, IS_HTML, IS_ACTIVE
 FROM   BUDGET_SMARTREP_MAIL_TEMPLATE
 WHERE  EVENT_CODE = :ec";
 
+        var sw = Stopwatch.StartNew();
         try
         {
             using var conn = new OracleConnection(_connectionString);
@@ -47,19 +52,26 @@ WHERE  EVENT_CODE = :ec";
 
             await conn.OpenAsync(ct);
             using var reader = await cmd.ExecuteReaderAsync(ct);
-            if (!await reader.ReadAsync(ct)) return null;
+            if (!await reader.ReadAsync(ct))
+            {
+                _appLogger.DbCall(nameof(OracleMailTemplateRepository), "SELECT MAIL_TEMPLATE", new { eventCode }, 0, sw.Elapsed);
+                return null;
+            }
 
-            return new MailTemplate(
+            var result = new MailTemplate(
                 EventCode: reader.GetString(0),
                 Subject:   reader.IsDBNull(1) ? null : reader.GetString(1),
                 Body:      reader.IsDBNull(2) ? null : reader.GetString(2),   // CLOB reads fine via GetString
                 IsHtml:    !reader.IsDBNull(3) && Convert.ToInt32(reader.GetValue(3)) == 1,
                 IsActive:  !reader.IsDBNull(4) && Convert.ToInt32(reader.GetValue(4)) == 1);
+            _appLogger.DbCall(nameof(OracleMailTemplateRepository), "SELECT MAIL_TEMPLATE", new { eventCode }, 1, sw.Elapsed);
+            return result;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex,
                 "GetAsync: Oracle error for EVENT_CODE={EventCode} — treating as no template", eventCode);
+            _appLogger.DbError(nameof(OracleMailTemplateRepository), "SELECT MAIL_TEMPLATE", new { eventCode }, ex);
             return null;
         }
     }
@@ -109,11 +121,13 @@ WHERE  EVENT_CODE = :ec";
 
     public async Task EnsureDefaultsAsync(CancellationToken ct = default)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             using var conn = new OracleConnection(_connectionString);
             await conn.OpenAsync(ct);
 
+            var rowsAffected = 0;
             foreach (var d in _defaults)
             {
                 // WHEN NOT MATCHED only — never overwrites a row someone has already edited.
@@ -134,8 +148,9 @@ WHEN NOT MATCHED THEN
                 cmd.Parameters.Add(new OracleParameter("ec",      OracleDbType.Varchar2) { Value = d.Code });
                 cmd.Parameters.Add(new OracleParameter("subject", OracleDbType.Varchar2) { Value = d.Subject });
                 cmd.Parameters.Add(new OracleParameter("body",    OracleDbType.Clob)     { Value = d.Body });
-                await cmd.ExecuteNonQueryAsync(ct);
+                rowsAffected += await cmd.ExecuteNonQueryAsync(ct);
             }
+            _appLogger.DbCall(nameof(OracleMailTemplateRepository), "MERGE MAIL_TEMPLATE (ensure defaults)", new { templateCount = _defaults.Length }, rowsAffected, sw.Elapsed);
 
             _logger.LogInformation(
                 "EnsureDefaultsAsync: ensured {Count} default MAIL_TEMPLATE rows.", _defaults.Length);
@@ -145,6 +160,7 @@ WHEN NOT MATCHED THEN
             _logger.LogWarning(ex,
                 "EnsureDefaultsAsync: could not ensure default MAIL_TEMPLATE rows — " +
                 "table may not exist yet. Startup continues regardless.");
+            _appLogger.DbError(nameof(OracleMailTemplateRepository), "MERGE MAIL_TEMPLATE (ensure defaults)", new { templateCount = _defaults.Length }, ex);
         }
     }
 
@@ -173,19 +189,29 @@ ORDER  BY CASE EVENT_CODE
             BindByName     = true,
         };
 
-        await conn.OpenAsync(ct);
-        using var reader = await cmd.ExecuteReaderAsync(ct);
-        var list = new List<MailTemplate>();
-        while (await reader.ReadAsync(ct))
+        var sw = Stopwatch.StartNew();
+        try
         {
-            list.Add(new MailTemplate(
-                EventCode: reader.GetString(0),
-                Subject:   reader.IsDBNull(1) ? null : reader.GetString(1),
-                Body:      reader.IsDBNull(2) ? null : reader.GetString(2),
-                IsHtml:    !reader.IsDBNull(3) && Convert.ToInt32(reader.GetValue(3)) == 1,
-                IsActive:  !reader.IsDBNull(4) && Convert.ToInt32(reader.GetValue(4)) == 1));
+            await conn.OpenAsync(ct);
+            using var reader = await cmd.ExecuteReaderAsync(ct);
+            var list = new List<MailTemplate>();
+            while (await reader.ReadAsync(ct))
+            {
+                list.Add(new MailTemplate(
+                    EventCode: reader.GetString(0),
+                    Subject:   reader.IsDBNull(1) ? null : reader.GetString(1),
+                    Body:      reader.IsDBNull(2) ? null : reader.GetString(2),
+                    IsHtml:    !reader.IsDBNull(3) && Convert.ToInt32(reader.GetValue(3)) == 1,
+                    IsActive:  !reader.IsDBNull(4) && Convert.ToInt32(reader.GetValue(4)) == 1));
+            }
+            _appLogger.DbCall(nameof(OracleMailTemplateRepository), "SELECT MAIL_TEMPLATE (all)", null, list.Count, sw.Elapsed);
+            return list;
         }
-        return list;
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleMailTemplateRepository), "SELECT MAIL_TEMPLATE (all)", null, ex);
+            throw;
+        }
     }
 
     public async Task UpdateAsync(
@@ -212,8 +238,20 @@ WHERE  EVENT_CODE = :ec";
         cmd.Parameters.Add(new OracleParameter("updatedBy", OracleDbType.Varchar2) { Value = updatedBy });
         cmd.Parameters.Add(new OracleParameter("ec",       OracleDbType.Varchar2) { Value = eventCode });
 
-        await conn.OpenAsync(ct);
-        var rows = await cmd.ExecuteNonQueryAsync(ct);
+        var sw = Stopwatch.StartNew();
+        int rows;
+        try
+        {
+            await conn.OpenAsync(ct);
+            rows = await cmd.ExecuteNonQueryAsync(ct);
+            _appLogger.DbCall(nameof(OracleMailTemplateRepository), "UPDATE MAIL_TEMPLATE", new { eventCode }, rows, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleMailTemplateRepository), "UPDATE MAIL_TEMPLATE", new { eventCode }, ex);
+            throw;
+        }
+
         if (rows == 0)
             throw new InvalidOperationException(
                 $"MAIL_TEMPLATE row for EVENT_CODE='{eventCode}' not found — " +

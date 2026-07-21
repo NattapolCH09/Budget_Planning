@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -24,14 +25,16 @@ public abstract class ConsolReportRepositoryBase
     protected const string JobCancelledMessage   = "การจัดทำรายงานถูกยกเลิก";
     protected const string JobErrorMessage       = "เกิดข้อผิดพลาดในการจัดทำรายงาน กรุณาลองใหม่อีกครั้ง";
 
-    protected readonly string  _connectionString;
-    protected readonly ILogger _logger;
+    protected readonly string     _connectionString;
+    protected readonly ILogger    _logger;
+    protected readonly IAppLogger _appLogger;
 
-    protected ConsolReportRepositoryBase(IConfiguration configuration, ILogger logger)
+    protected ConsolReportRepositoryBase(IConfiguration configuration, ILogger logger, IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     // ── Oracle helpers ─────────────────────────────────────────────────────────
@@ -53,12 +56,25 @@ public abstract class ConsolReportRepositoryBase
             cmd.Parameters.Add(p);
         }
 
-        conn.Open();
-        using var reader = cmd.ExecuteReader();
-        var dt = new DataTable();
-        dt.Load(reader);
-        return dt;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            conn.Open();
+            using var reader = cmd.ExecuteReader();
+            var dt = new DataTable();
+            dt.Load(reader);
+            _appLogger.DbCall(GetType().Name, procedureName, InputParams(parameters), dt.Rows.Count, sw.Elapsed);
+            return dt;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(GetType().Name, procedureName, InputParams(parameters), ex);
+            throw;
+        }
     }
+
+    private static Dictionary<string, object?> InputParams(Dictionary<string, object?> parameters) =>
+        parameters.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static OracleDbType MapOracleType(object value) => value switch
     {

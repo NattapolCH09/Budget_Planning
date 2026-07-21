@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using System.Text;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.ViewModels.Common;
@@ -39,14 +40,17 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
 
     private readonly string _connectionString;
     private readonly ILogger<OracleUserPermissionRepository> _logger;
+    private readonly IAppLogger _appLogger;
 
     public OracleUserPermissionRepository(
         IConfiguration configuration,
-        ILogger<OracleUserPermissionRepository> logger)
+        ILogger<OracleUserPermissionRepository> logger,
+        IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -138,6 +142,7 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
             .AppendLine("WHERE rnum > :pageStart")
             .ToString();
 
+        var keyParams = new { search, role, mapId, activeStatus, pageNumber, pageSize };
         try
         {
             return await Task.Run(() =>
@@ -147,6 +152,7 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
 
                 // ── 1. COUNT ──────────────────────────────────────────────────
                 int total;
+                var countSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(countSql, conn)
                 {
                     CommandType    = CommandType.Text,
@@ -158,6 +164,7 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
                         cmd.Parameters.Add(new OracleParameter(kv.Key, kv.Value));
                     total = Convert.ToInt32(cmd.ExecuteScalar());
                 }
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT COUNT(*) BUDGET_SMARTREP_USER", keyParams, total, countSw.Elapsed);
 
                 if (total == 0)
                 {
@@ -169,6 +176,7 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
 
                 // ── 2. PAGE ───────────────────────────────────────────────────
                 var items = new List<AppUser>(pageSize);
+                var pageSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(pagedSql, conn)
                 {
                     CommandType    = CommandType.Text,
@@ -213,6 +221,7 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
                         });
                     }
                 }
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT BUDGET_SMARTREP_USER (paged)", keyParams, items.Count, pageSw.Elapsed);
 
                 _logger.LogInformation(
                     "GetAllAsync: page {Page}/{Pages} of {Total} (size={Size}; filters search={Search} role={Role} mapId={MapId} status={Status})",
@@ -229,11 +238,12 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
             _logger.LogError(oex,
                 "GetAllAsync: ORA-00904 — most likely USER.ROLE column missing. " +
                 "DBA must add ROLE VARCHAR2(20) before this feature can run.");
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT BUDGET_SMARTREP_USER (list)", keyParams, oex);
             throw;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetAllAsync: Oracle error reading BUDGET_SMARTREP_USER");
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT BUDGET_SMARTREP_USER (list)", keyParams, ex);
             throw;
         }
     }
@@ -269,6 +279,7 @@ LEFT   JOIN BUDGET_SMARTREP_DEPT_MAP m ON m.MAP_ID = dtl.MAP_ID
 WHERE  UPPER(TRIM(u.USER_ID)) = UPPER(TRIM(:userId))
 ORDER  BY rd.DEPARTMENT_CODE NULLS FIRST";
 
+        var sw = Stopwatch.StartNew();
         try
         {
             return await Task.Run(() =>
@@ -286,6 +297,7 @@ ORDER  BY rd.DEPARTMENT_CODE NULLS FIRST";
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT BUDGET_SMARTREP_USER (by id)", new { userId }, dt.Rows.Count, sw.Elapsed);
 
                 if (dt.Rows.Count == 0) return null;
 
@@ -321,11 +333,12 @@ ORDER  BY rd.DEPARTMENT_CODE NULLS FIRST";
             _logger.LogError(oex,
                 "GetByIdAsync: ORA-00904 — most likely USER.ROLE column missing. " +
                 "DBA must add ROLE VARCHAR2(20) before this feature can run.");
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT BUDGET_SMARTREP_USER (by id)", new { userId }, oex);
             throw;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetByIdAsync: Oracle error for USER_ID={UserId}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT BUDGET_SMARTREP_USER (by id)", new { userId }, ex);
             throw;
         }
     }
@@ -369,6 +382,7 @@ FROM   BUDGET_SMARTREP_ROLEDEPT_LOG
 WHERE  USER_NAME = :userId
 ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
 
+        var sw = Stopwatch.StartNew();
         try
         {
             return await Task.Run(() =>
@@ -387,7 +401,7 @@ ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
                 var dt = new DataTable();
                 dt.Load(reader);
 
-                return (IReadOnlyList<UserLogEntry>)dt.Rows.Cast<DataRow>()
+                var result = (IReadOnlyList<UserLogEntry>)dt.Rows.Cast<DataRow>()
                     .Select(r => new UserLogEntry(
                         UserId:        userId,
                         ActionType:    r.Field<string>("ACTION_TYPE") ?? "?",
@@ -397,6 +411,8 @@ ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
                         ValueNew:      r.IsNull("VALUE_NEW")     ? null : r.Field<string>("VALUE_NEW"),
                         SourceTable:   r.Field<string>("SRC") ?? "?"))
                     .ToList();
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT USER_LOG+ROLEDEPT_LOG", new { userId }, result.Count, sw.Elapsed);
+                return result;
             });
         }
         catch (OracleException oex) when (oex.Number == 904)
@@ -404,6 +420,7 @@ ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
             _logger.LogWarning(oex,
                 "GetLogAsync: column mismatch in USER_LOG/ROLEDEPT_LOG (ORA-00904). " +
                 "Returning empty log. Verify trigger bodies and update the SQL.");
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT USER_LOG+ROLEDEPT_LOG", new { userId }, oex);
             return Array.Empty<UserLogEntry>();
         }
         catch (Exception ex)
@@ -411,6 +428,7 @@ ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
             _logger.LogWarning(ex,
                 "GetLogAsync: Oracle error reading log for USER_ID={UserId} — returning empty",
                 userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT USER_LOG+ROLEDEPT_LOG", new { userId }, ex);
             return Array.Empty<UserLogEntry>();
         }
     }
@@ -438,6 +456,7 @@ WHERE  u.ROLE                = 'Reviewer'
   AND  NVL(u.CURRENT_FLAG, 0) = 1
   AND  u.EMAIL IS NOT NULL";
 
+        var sw = Stopwatch.StartNew();
         try
         {
             return await Task.Run(() =>
@@ -455,6 +474,7 @@ WHERE  u.ROLE                = 'Reviewer'
                 var emails = new List<string>();
                 while (reader.Read())
                     if (!reader.IsDBNull(0)) emails.Add(reader.GetString(0));
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT reviewer EMAIL", null, emails.Count, sw.Elapsed);
                 return (IReadOnlyList<string>)emails;
             });
         }
@@ -463,11 +483,12 @@ WHERE  u.ROLE                = 'Reviewer'
             _logger.LogWarning(oex,
                 "GetReviewerEmailsAsync: ORA-00904 — a referenced column is missing. " +
                 "Returning no reviewers (FallbackTo will take over).");
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT reviewer EMAIL", null, oex);
             return Array.Empty<string>();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetReviewerEmailsAsync: Oracle error — returning empty");
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT reviewer EMAIL", null, ex);
             return Array.Empty<string>();
         }
     }
@@ -495,6 +516,7 @@ WHERE  d2.MAP_ID             = :mapId
   AND  NVL(u.CURRENT_FLAG, 0) = 1
   AND  u.EMAIL IS NOT NULL";
 
+        var sw = Stopwatch.StartNew();
         try
         {
             return await Task.Run(() =>
@@ -513,6 +535,7 @@ WHERE  d2.MAP_ID             = :mapId
                 var emails = new List<string>();
                 while (reader.Read())
                     if (!reader.IsDBNull(0)) emails.Add(reader.GetString(0));
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT dept EMAIL (by mapId)", new { mapId }, emails.Count, sw.Elapsed);
                 return (IReadOnlyList<string>)emails;
             });
         }
@@ -520,6 +543,7 @@ WHERE  d2.MAP_ID             = :mapId
         {
             _logger.LogWarning(ex,
                 "GetUserEmailsByMapIdAsync: Oracle error for MAP_ID={MapId} — returning empty", mapId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT dept EMAIL (by mapId)", new { mapId }, ex);
             return Array.Empty<string>();
         }
     }
@@ -537,6 +561,7 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
   AND  NVL(CURRENT_FLAG, 0) = 1
   AND  EMAIL IS NOT NULL";
 
+        var sw = Stopwatch.StartNew();
         try
         {
             return await Task.Run(() =>
@@ -552,13 +577,14 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
 
                 conn.Open();
                 var result = cmd.ExecuteScalar();
-                return result is null or DBNull ? null : result.ToString();
+                var found  = result is not (null or DBNull);
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT USER.EMAIL (by id)", new { userId }, found ? 1 : 0, sw.Elapsed);
+                return found ? result!.ToString() : null;
             });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex,
-                "GetEmailByUserIdAsync: Oracle error for USER_ID={UserId} — returning null", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT USER.EMAIL (by id)", new { userId }, ex);
             return null;
         }
     }
@@ -579,6 +605,7 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
         userName = Truncate(userName, MaxUserNameLen, "USER_NAME");
         email    = Truncate(email,    MaxEmailLen,    "EMAIL");
 
+        var keyParams = new { userId, role, mapCount = mapIds?.Count ?? 0 };
         try
         {
             return await Task.Run(() =>
@@ -588,6 +615,7 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
                 using var tx = conn.BeginTransaction();
 
                 // 1. Uniqueness check
+                var dupSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(
                     "SELECT COUNT(1) FROM BUDGET_SMARTREP_USER WHERE USER_ID = :id", conn))
                 {
@@ -595,7 +623,9 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("id", OracleDbType.Varchar2) { Value = userId });
-                    if (Convert.ToInt32(cmd.ExecuteScalar()) > 0)
+                    var exists = Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT COUNT USER (dup check)", new { userId }, exists ? 1 : 0, dupSw.Elapsed);
+                    if (exists)
                     {
                         tx.Rollback();
                         throw new InvalidOperationException(
@@ -612,6 +642,7 @@ INSERT INTO BUDGET_SMARTREP_USER
     (USER_SEQ, USER_ID, USER_NAME, EMAIL, ROLE, EFFECTIVE_DATE, CURRENT_FLAG)
 VALUES
     (:seq, :id, :name, :email, :role, SYSDATE, 1)";
+                var insSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(insertUserSql, conn))
                 {
                     cmd.CommandType = CommandType.Text;
@@ -625,7 +656,8 @@ VALUES
                         { Value = string.IsNullOrWhiteSpace(email)    ? DBNull.Value : email });
                     cmd.Parameters.Add(new OracleParameter("role",  OracleDbType.Varchar2)
                         { Value = role.ToString() });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "INSERT BUDGET_SMARTREP_USER", new { newSeq, userId }, rows, insSw.Elapsed);
                 }
 
                 // 4. Drafter: insert one ROLEDEPT row per mapId
@@ -647,7 +679,7 @@ VALUES
         }
         catch (Exception ex) when (ex is not InvalidOperationException and not ArgumentException)
         {
-            _logger.LogError(ex, "AddUserAsync: Oracle error for USER_ID={Id}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "AddUserAsync transaction", keyParams, ex);
             throw;
         }
     }
@@ -663,6 +695,7 @@ VALUES
         userName = Truncate(userName, MaxUserNameLen, "USER_NAME");
         email    = Truncate(email,    MaxEmailLen,    "EMAIL");
 
+        var sw = Stopwatch.StartNew();
         try
         {
             await Task.Run(() =>
@@ -687,6 +720,7 @@ WHERE  USER_ID   = :id
 
                 conn.Open();
                 var rows = cmd.ExecuteNonQuery();
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER (profile)", new { userId }, rows, sw.Elapsed);
                 _logger.LogInformation(
                     "UpdateUserProfileAsync: updated {Rows} rows for USER_ID={Id} by={By}",
                     rows, userId, actionBy);
@@ -694,7 +728,7 @@ WHERE  USER_ID   = :id
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "UpdateUserProfileAsync: Oracle error for USER_ID={Id}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER (profile)", new { userId }, ex);
             throw;
         }
     }
@@ -706,6 +740,7 @@ WHERE  USER_ID   = :id
     public async Task UpdateUserRoleAsync(
         string userId, AppRole newRole, string actionBy, CancellationToken ct = default)
     {
+        var keyParams = new { userId, newRole };
         try
         {
             await Task.Run(() =>
@@ -715,6 +750,7 @@ WHERE  USER_ID   = :id
                 using var tx = conn.BeginTransaction();
 
                 // 1. Update USER.ROLE
+                var roleSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_USER
 SET    ROLE    = :role
@@ -726,13 +762,15 @@ WHERE  USER_ID = :id
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("role", OracleDbType.Varchar2) { Value = newRole.ToString() });
                     cmd.Parameters.Add(new OracleParameter("id",   OracleDbType.Varchar2) { Value = userId });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER.ROLE", keyParams, rows, roleSw.Elapsed);
                 }
 
                 // 2. Reviewer/Admin: soft-delete all active ROLEDEPT rows for this user.
                 //    NB: rd.USER_NAME column stores USER_ID.
                 if (newRole != AppRole.Drafter)
                 {
+                    var clearSw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_ROLEDEPT
 SET    CURRENT_FLAG = 0
@@ -743,6 +781,7 @@ WHERE  USER_NAME = :id
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("id", OracleDbType.Varchar2) { Value = userId });
                     var cleared = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE ROLEDEPT (clear on role change)", new { userId }, cleared, clearSw.Elapsed);
                     _logger.LogInformation(
                         "UpdateUserRoleAsync: cleared {Cleared} ROLEDEPT rows for USER_ID={Id} (role → {Role})",
                         cleared, userId, newRole);
@@ -756,7 +795,7 @@ WHERE  USER_NAME = :id
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "UpdateUserRoleAsync: Oracle error for USER_ID={Id}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "UpdateUserRoleAsync transaction", keyParams, ex);
             throw;
         }
     }
@@ -769,6 +808,7 @@ WHERE  USER_NAME = :id
         string userId, IReadOnlyList<long> mapIds, string actionBy,
         CancellationToken ct = default)
     {
+        var keyParams = new { userId, mapCount = mapIds?.Count ?? 0 };
         try
         {
             await Task.Run(() =>
@@ -779,6 +819,7 @@ WHERE  USER_NAME = :id
 
                 // 1. Verify user is Drafter
                 string? roleStr;
+                var roleSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(
                     "SELECT ROLE FROM BUDGET_SMARTREP_USER WHERE USER_ID = :id", conn))
                 {
@@ -787,6 +828,7 @@ WHERE  USER_NAME = :id
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("id", OracleDbType.Varchar2) { Value = userId });
                     var raw = cmd.ExecuteScalar();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT USER.ROLE (verify drafter)", new { userId }, raw is null or DBNull ? 0 : 1, roleSw.Elapsed);
                     if (raw is null || raw is DBNull)
                     {
                         tx.Rollback();
@@ -805,6 +847,7 @@ WHERE  USER_NAME = :id
 
                 // 2. Soft-delete existing active ROLEDEPT rows.
                 //    NB: rd.USER_NAME stores USER_ID.
+                var clearSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_ROLEDEPT
 SET    CURRENT_FLAG = 0
@@ -815,7 +858,8 @@ WHERE  USER_NAME = :id
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("id", OracleDbType.Varchar2) { Value = userId });
-                    cmd.ExecuteNonQuery();
+                    var cleared = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE ROLEDEPT (clear existing)", new { userId }, cleared, clearSw.Elapsed);
                 }
 
                 // 3. Insert new ROLEDEPT rows for each MapId (resolved → DeptCode).
@@ -833,7 +877,7 @@ WHERE  USER_NAME = :id
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "SetUserDepartmentsAsync: Oracle error for USER_ID={Id}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SetUserDepartmentsAsync transaction", keyParams, ex);
             throw;
         }
     }
@@ -854,6 +898,7 @@ WHERE  USER_NAME = :id
                 using var tx = conn.BeginTransaction();
 
                 // 1. USER.CURRENT_FLAG = 0
+                var userSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_USER
 SET    CURRENT_FLAG = 0
@@ -863,11 +908,13 @@ WHERE  USER_ID = :id", conn))
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("id", OracleDbType.Varchar2) { Value = userId });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER (soft delete)", new { userId }, rows, userSw.Elapsed);
                 }
 
                 // 2. Soft-delete all active ROLEDEPT rows.
                 //    NB: rd.USER_NAME stores USER_ID.
+                var roleDeptSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_ROLEDEPT
 SET    CURRENT_FLAG = 0
@@ -878,7 +925,8 @@ WHERE  USER_NAME = :id
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("id", OracleDbType.Varchar2) { Value = userId });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE ROLEDEPT (soft delete)", new { userId }, rows, roleDeptSw.Elapsed);
                 }
 
                 tx.Commit();
@@ -887,7 +935,7 @@ WHERE  USER_NAME = :id
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "SoftDeleteUserAsync: Oracle error for USER_ID={Id}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SoftDeleteUserAsync transaction", new { userId }, ex);
             throw;
         }
     }
@@ -895,6 +943,7 @@ WHERE  USER_NAME = :id
     public async Task ReactivateUserAsync(
         string userId, string actionBy, CancellationToken ct = default)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             await Task.Run(() =>
@@ -913,6 +962,7 @@ WHERE  USER_ID = :id", conn)
 
                 conn.Open();
                 var rows = cmd.ExecuteNonQuery();
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER (reactivate)", new { userId }, rows, sw.Elapsed);
                 _logger.LogInformation(
                     "ReactivateUserAsync: USER_ID={Id} rows={Rows} by={By}. " +
                     "NOTE: ROLEDEPT rows are NOT auto-reactivated — user must re-assign departments.",
@@ -921,7 +971,7 @@ WHERE  USER_ID = :id", conn)
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ReactivateUserAsync: Oracle error for USER_ID={Id}", userId);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER (reactivate)", new { userId }, ex);
             throw;
         }
     }
@@ -937,6 +987,7 @@ WHERE  USER_ID = :id", conn)
     private long AllocateNextUserSeq(OracleConnection conn, OracleTransaction tx)
     {
         // Try sequence first (DBA's preferred fix per CLAUDE.md §4).
+        var sw = Stopwatch.StartNew();
         try
         {
             using var cmd = new OracleCommand("SELECT SEQ_BSREP_USER.NEXTVAL FROM DUAL", conn)
@@ -944,7 +995,9 @@ WHERE  USER_ID = :id", conn)
                 CommandType = CommandType.Text,
                 Transaction = tx,
             };
-            return Convert.ToInt64(cmd.ExecuteScalar());
+            var seq = Convert.ToInt64(cmd.ExecuteScalar());
+            _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT SEQ_BSREP_USER.NEXTVAL", null, 1, sw.Elapsed);
+            return seq;
         }
         catch (OracleException oex) when (oex.Number == 2289) // ORA-02289: sequence does not exist
         {
@@ -954,19 +1007,22 @@ WHERE  USER_ID = :id", conn)
         }
 
         // Fallback: MAX+1
+        var fallbackSw = Stopwatch.StartNew();
         using (var cmd = new OracleCommand(
             "SELECT NVL(MAX(USER_SEQ), 0) + 1 FROM BUDGET_SMARTREP_USER", conn))
         {
             cmd.CommandType = CommandType.Text;
             cmd.Transaction = tx;
-            return Convert.ToInt64(cmd.ExecuteScalar());
+            var seq = Convert.ToInt64(cmd.ExecuteScalar());
+            _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT MAX(USER_SEQ)+1 (fallback)", null, 1, fallbackSw.Elapsed);
+            return seq;
         }
     }
 
     /// <summary>
     /// Insert one ROLEDEPT row. The legacy column USER_NAME holds USER_ID.
     /// </summary>
-    private static void InsertRoleDept(
+    private void InsertRoleDept(
         OracleConnection conn, OracleTransaction tx, string deptCode, string userId)
     {
         // MERGE, not INSERT: a soft-deleted row (CURRENT_FLAG=0) still holds the PK
@@ -991,7 +1047,10 @@ WHEN NOT MATCHED THEN
         };
         cmd.Parameters.Add(new OracleParameter("dept",   OracleDbType.Varchar2) { Value = deptCode });
         cmd.Parameters.Add(new OracleParameter("userId", OracleDbType.Varchar2) { Value = userId });
-        cmd.ExecuteNonQuery();
+
+        var sw = Stopwatch.StartNew();
+        var rows = cmd.ExecuteNonQuery();
+        _appLogger.DbCall(nameof(OracleUserPermissionRepository), "MERGE ROLEDEPT", new { deptCode, userId }, rows, sw.Elapsed);
     }
 
     /// <summary>
@@ -999,7 +1058,7 @@ WHEN NOT MATCHED THEN
     /// (mirrors OracleProjectManagementRepository.ResolveMapIdToDeptCode —
     /// Oracle 11g ROWNUM = 1 sub-query).
     /// </summary>
-    private static string ResolveMapIdToDeptCode(
+    private string ResolveMapIdToDeptCode(
         OracleConnection conn, OracleTransaction tx, long mapId)
     {
         const string sql = @"
@@ -1021,7 +1080,9 @@ WHERE  ROWNUM = 1";
         };
         cmd.Parameters.Add(new OracleParameter("mapId", OracleDbType.Int64) { Value = mapId });
 
+        var sw = Stopwatch.StartNew();
         var result = cmd.ExecuteScalar();
+        _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE (resolve)", new { mapId }, result is (null or DBNull) ? 0 : 1, sw.Elapsed);
         if (result is null or DBNull)
             throw new InvalidOperationException(
                 $"Department MAP_ID={mapId} has no active DEPT_CODE (CURRENT_FLAG=1). " +

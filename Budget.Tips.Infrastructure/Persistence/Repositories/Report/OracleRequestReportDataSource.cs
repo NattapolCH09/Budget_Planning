@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.Models.Report;
 using Microsoft.Extensions.Configuration;
@@ -38,15 +39,18 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
     private readonly IBudgetWizardRepository   _wizardRepo;
     private readonly IBudgetAccountRepository  _accountRepo;
     private readonly ILogger<OracleRequestReportDataSource> _logger;
+    private readonly IAppLogger _appLogger;
 
     public OracleRequestReportDataSource(
         IConfiguration cfg, IBudgetWizardRepository wizardRepo,
-        IBudgetAccountRepository accountRepo, ILogger<OracleRequestReportDataSource> logger)
+        IBudgetAccountRepository accountRepo, ILogger<OracleRequestReportDataSource> logger,
+        IAppLogger appLogger)
     {
         _connStr     = cfg["ConnectionStrings:Oracle"]!;
         _wizardRepo  = wizardRepo;
         _accountRepo = accountRepo;
         _logger      = logger;
+        _appLogger   = appLogger;
     }
 
     public async Task<RequestReportData?> LoadAsync(long requestId, CancellationToken ct = default)
@@ -164,9 +168,25 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
         using var con = new OracleConnection(_connStr); await con.OpenAsync(ct);
         using var cmd = new OracleCommand(sql, con) { BindByName = true };
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = rid;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        if (!await rdr.ReadAsync(ct)) return null;
-        return (rdr.GetInt64(0), rdr.GetInt32(1), rdr.GetString(2), rdr.IsDBNull(3) ? null : rdr.GetString(3));
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            if (!await rdr.ReadAsync(ct))
+            {
+                _appLogger.DbCall(nameof(OracleRequestReportDataSource), "SELECT BUDGET_REQUEST (report header)", new { rid }, 0, sw.Elapsed);
+                return null;
+            }
+            var result = (rdr.GetInt64(0), rdr.GetInt32(1), rdr.GetString(2), rdr.IsDBNull(3) ? null : rdr.GetString(3));
+            _appLogger.DbCall(nameof(OracleRequestReportDataSource), "SELECT BUDGET_REQUEST (report header)", new { rid }, 1, sw.Elapsed);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleRequestReportDataSource), "SELECT BUDGET_REQUEST (report header)", new { rid }, ex);
+            throw;
+        }
     }
 
     private async Task<(string Name, string Code, IReadOnlyList<string> Codes)> LoadDeptAsync(long mapId, CancellationToken ct)
@@ -176,13 +196,28 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
         using var con = new OracleConnection(_connStr); await con.OpenAsync(ct);
         using var cmd = new OracleCommand(sql, con) { BindByName = true };
         cmd.Parameters.Add(":m", OracleDbType.Int64).Value = mapId;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        if (!await rdr.ReadAsync(ct)) return ($"MAP_{mapId}", $"MAP_{mapId}", Array.Empty<string>());
-        var name  = rdr.IsDBNull(0) ? $"MAP_{mapId}" : rdr.GetString(0);
-        var codes = (rdr.IsDBNull(1) ? "" : rdr.GetString(1))
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var code = codes.FirstOrDefault() ?? $"MAP_{mapId}";
-        return (name, code, codes);
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            if (!await rdr.ReadAsync(ct))
+            {
+                _appLogger.DbCall(nameof(OracleRequestReportDataSource), "SELECT VW_BUDGET_SR_DEPARTMENT_LIST", new { mapId }, 0, sw.Elapsed);
+                return ($"MAP_{mapId}", $"MAP_{mapId}", Array.Empty<string>());
+            }
+            var name  = rdr.IsDBNull(0) ? $"MAP_{mapId}" : rdr.GetString(0);
+            var codes = (rdr.IsDBNull(1) ? "" : rdr.GetString(1))
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var code = codes.FirstOrDefault() ?? $"MAP_{mapId}";
+            _appLogger.DbCall(nameof(OracleRequestReportDataSource), "SELECT VW_BUDGET_SR_DEPARTMENT_LIST", new { mapId }, 1, sw.Elapsed);
+            return (name, code, codes);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleRequestReportDataSource), "SELECT VW_BUDGET_SR_DEPARTMENT_LIST", new { mapId }, ex);
+            throw;
+        }
     }
 
     private async Task<List<Line>> LoadLinesAsync(long rid, CancellationToken ct)
@@ -192,15 +227,26 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
         using var con = new OracleConnection(_connStr); await con.OpenAsync(ct);
         using var cmd = new OracleCommand(sql, con) { BindByName = true };
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = rid;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+
+        var sw = Stopwatch.StartNew();
         var list = new List<Line>();
-        while (await rdr.ReadAsync(ct))
-            list.Add(new Line(
-                rdr.IsDBNull(0) ? "" : rdr.GetString(0).Trim(),
-                rdr.IsDBNull(1) ? 0  : Convert.ToInt32(rdr.GetValue(1)),
-                rdr.IsDBNull(2) ? -1 : Convert.ToInt32(rdr.GetValue(2)),
-                rdr.IsDBNull(3) ? 0m : Convert.ToDecimal(rdr.GetValue(3)),
-                rdr.IsDBNull(4) ? null : rdr.GetString(4)));
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+                list.Add(new Line(
+                    rdr.IsDBNull(0) ? "" : rdr.GetString(0).Trim(),
+                    rdr.IsDBNull(1) ? 0  : Convert.ToInt32(rdr.GetValue(1)),
+                    rdr.IsDBNull(2) ? -1 : Convert.ToInt32(rdr.GetValue(2)),
+                    rdr.IsDBNull(3) ? 0m : Convert.ToDecimal(rdr.GetValue(3)),
+                    rdr.IsDBNull(4) ? null : rdr.GetString(4)));
+            _appLogger.DbCall(nameof(OracleRequestReportDataSource), "SELECT REQUEST_DETAIL (report lines)", new { rid }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleRequestReportDataSource), "SELECT REQUEST_DETAIL (report lines)", new { rid }, ex);
+            throw;
+        }
         return list;
     }
 

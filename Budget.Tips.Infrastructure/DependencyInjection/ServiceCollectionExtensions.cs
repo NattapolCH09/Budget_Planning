@@ -4,6 +4,7 @@ using Budget.Tips.Application.Common;
 using Budget.Tips.Application.Services.Mail;
 using Budget.Tips.Infrastructure.Excel;
 using Budget.Tips.Infrastructure.Identity;
+using Budget.Tips.Infrastructure.Logging;
 using Budget.Tips.Infrastructure.Mail;
 using Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 using Budget.Tips.Infrastructure.Persistence.Repositories.Dashboard;
@@ -30,6 +31,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         //services.AddLogging(b => b.AddConsole());
+        services.AddSingleton<IAppLogger, AppLogger>();
         services.AddPersistence();
         services.AddReportJobInfrastructure();
         services.AddDomainServices();

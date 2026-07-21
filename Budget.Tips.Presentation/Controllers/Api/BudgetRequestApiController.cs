@@ -175,7 +175,7 @@ public sealed class BudgetRequestApiController : ControllerBase
     [HttpPost("{id:guid}/send")]
     public async Task<IActionResult> Send(Guid id, CancellationToken ct)
         => (await _med.Send(new SendForApprovalCommand(id), ct)) ? Ok() : NotFound();
-
+    
     /// <summary>
     /// Bulk-submit the current drafter's department budgets to "To Account" (Pending) for one
     /// fiscal year. mode "draft" → all Draft (Send to Account); "editing" → all Editing

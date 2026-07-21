@@ -25,14 +25,17 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
 
     private readonly string _connectionString;
     private readonly ILogger<OracleMonitoringRepository> _logger;
+    private readonly IAppLogger _appLogger;
 
     public OracleMonitoringRepository(
         IConfiguration configuration,
-        ILogger<OracleMonitoringRepository> logger)
+        ILogger<OracleMonitoringRepository> logger,
+        IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -162,6 +165,7 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
     private List<ActivityLogEntryVm> TryQueryLog(
         OracleConnection conn, string sql, Func<DataRow, ActivityLogEntryVm> map)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             using var cmd = new OracleCommand(sql, conn)
@@ -172,7 +176,9 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             using var reader = cmd.ExecuteReader();
             var dt = new DataTable();
             dt.Load(reader);
-            return dt.Rows.Cast<DataRow>().Select(map).ToList();
+            var result = dt.Rows.Cast<DataRow>().Select(map).ToList();
+            _appLogger.DbCall(nameof(OracleMonitoringRepository), sql, null, result.Count, sw.Elapsed);
+            return result;
         }
         catch (OracleException oex) when (oex.Number == 904 || oex.Number == 942)
         {
@@ -180,11 +186,13 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             _logger.LogWarning(oex,
                 "TryQueryLog: defensive skip — schema mismatch (ORA-{Code}). SQL: {Sql}",
                 oex.Number, sql);
+            _appLogger.DbError(nameof(OracleMonitoringRepository), sql, null, oex);
             return new List<ActivityLogEntryVm>();
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "TryQueryLog: defensive skip — error. SQL: {Sql}", sql);
+            _appLogger.DbError(nameof(OracleMonitoringRepository), sql, null, ex);
             return new List<ActivityLogEntryVm>();
         }
     }
@@ -293,6 +301,7 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
     private List<UploadExportEntryVm> TryQueryUploadExport(
         OracleConnection conn, string sql, Func<DataRow, UploadExportEntryVm> map)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             using var cmd = new OracleCommand(sql, conn)
@@ -303,17 +312,21 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             using var reader = cmd.ExecuteReader();
             var dt = new DataTable();
             dt.Load(reader);
-            return dt.Rows.Cast<DataRow>().Select(map).ToList();
+            var result = dt.Rows.Cast<DataRow>().Select(map).ToList();
+            _appLogger.DbCall(nameof(OracleMonitoringRepository), sql, null, result.Count, sw.Elapsed);
+            return result;
         }
         catch (OracleException oex) when (oex.Number == 904 || oex.Number == 942)
         {
             _logger.LogWarning(oex,
                 "TryQueryUploadExport: defensive skip (ORA-{Code}). SQL: {Sql}", oex.Number, sql);
+            _appLogger.DbError(nameof(OracleMonitoringRepository), sql, null, oex);
             return new List<UploadExportEntryVm>();
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "TryQueryUploadExport: defensive skip. SQL: {Sql}", sql);
+            _appLogger.DbError(nameof(OracleMonitoringRepository), sql, null, ex);
             return new List<UploadExportEntryVm>();
         }
     }
@@ -332,6 +345,7 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
 
             // 1. Counts by STATUS
             var counts = new List<WorkflowStatusCountVm>();
+            var countsSw = Stopwatch.StartNew();
             try
             {
                 using var cmd = new OracleCommand(
@@ -349,15 +363,18 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
                         Status: reader.IsDBNull(0) ? "Unknown" : reader.GetString(0),
                         Count:  Convert.ToInt32(reader.GetValue(1))));
                 }
+                _appLogger.DbCall(nameof(OracleMonitoringRepository), "SELECT BUDGET_REQUEST (status counts)", null, counts.Count, countsSw.Elapsed);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex,
                     "GetWorkflowStatsAsync: counts query failed — returning empty counts");
+                _appLogger.DbError(nameof(OracleMonitoringRepository), "SELECT BUDGET_REQUEST (status counts)", null, ex);
             }
 
             // 2. Recent N rows
             var recent = new List<RecentRequestVm>();
+            var recentSw = Stopwatch.StartNew();
             try
             {
                 using var cmd = new OracleCommand(@"
@@ -387,11 +404,13 @@ WHERE ROWNUM <= :lim", conn)
                         CreatedAt:    reader["CREATED_AT"] is DateTime dt ? dt : DateTime.MinValue,
                         RevisionCount: Convert.ToInt32(reader["REVISION_COUNT"])));
                 }
+                _appLogger.DbCall(nameof(OracleMonitoringRepository), "SELECT BUDGET_REQUEST (recent)", new { recentLimit }, recent.Count, recentSw.Elapsed);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex,
                     "GetWorkflowStatsAsync: recent rows query failed — returning empty list");
+                _appLogger.DbError(nameof(OracleMonitoringRepository), "SELECT BUDGET_REQUEST (recent)", new { recentLimit }, ex);
             }
 
             return new WorkflowStatsVm
@@ -424,11 +443,13 @@ WHERE ROWNUM <= :lim", conn)
                 var v = cmd.ExecuteScalar();
                 sw.Stop();
                 var ok = v is not null && Convert.ToInt32(v) == 1;
+                _appLogger.DbCall(nameof(OracleMonitoringRepository), "SELECT 1 FROM DUAL (ping)", null, ok ? 1 : 0, sw.Elapsed);
                 return (ok, sw.ElapsedMilliseconds, ok ? null : "Unexpected SELECT 1 result");
             }
             catch (Exception ex)
             {
                 sw.Stop();
+                _appLogger.DbError(nameof(OracleMonitoringRepository), "SELECT 1 FROM DUAL (ping)", null, ex);
                 return (false, sw.ElapsedMilliseconds, ex.Message);
             }
         }, ct);

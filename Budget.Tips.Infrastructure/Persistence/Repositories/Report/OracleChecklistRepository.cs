@@ -42,8 +42,9 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         IConfiguration                     cfg,
         ILogger<OracleChecklistRepository> logger,
         IBudgetProjectRepository           projects,
-        IBudgetDepartmentRepository        departments)
-        : base(cfg, logger)
+        IBudgetDepartmentRepository        departments,
+        IAppLogger                         appLogger)
+        : base(cfg, logger, appLogger)
     {
         _projects    = projects;
         _departments = departments;

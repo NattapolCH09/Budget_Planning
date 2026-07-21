@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.ViewModels.Department;
 using Microsoft.Extensions.Configuration;
@@ -18,14 +19,17 @@ public sealed class OracleDepartmentManagementRepository : IDepartmentManagement
 
     private readonly string _connectionString;
     private readonly ILogger<OracleDepartmentManagementRepository> _logger;
+    private readonly IAppLogger _appLogger;
 
     public OracleDepartmentManagementRepository(
         IConfiguration configuration,
-        ILogger<OracleDepartmentManagementRepository> logger)
+        ILogger<OracleDepartmentManagementRepository> logger,
+        IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     // ── Read: all ─────────────────────────────────────────────────────────────
@@ -51,17 +55,18 @@ ORDER BY m.MAP_NAME, d.EFFECTIVE_START_DATE";
                     CommandType    = CommandType.Text,
                     CommandTimeout = CommandTimeout,
                 };
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
-                _logger.LogInformation("GetAllAsync: loaded {Rows} raw rows from DEPT_MAP JOIN DTL", dt.Rows.Count);
+                _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT DEPT_MAP JOIN DTL (all)", null, dt.Rows.Count, sw.Elapsed);
                 return BuildGroups(dt);
             });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetAllAsync: Oracle error reading DEPT_MAP");
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "SELECT DEPT_MAP JOIN DTL (all)", null, ex);
             throw;
         }
     }
@@ -98,17 +103,19 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
                     BindByName     = true,
                 };
                 cmd.Parameters.Add(new OracleParameter("mapId", OracleDbType.Int64) { Value = mapId });
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
                 var groups = BuildGroups(dt);
+                _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT DEPT_MAP JOIN DTL (by id)", new { mapId }, dt.Rows.Count, sw.Elapsed);
                 return groups.Count == 0 ? null : groups[0];
             });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetByIdAsync: Oracle error reading MAP_ID={MapId}", mapId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "SELECT DEPT_MAP JOIN DTL (by id)", new { mapId }, ex);
             throw;
         }
     }
@@ -128,37 +135,43 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
 
                 // Step 1 — new MAP_ID
                 long newMapId;
-                using (var cmd = new OracleCommand(
-                    "SELECT NVL(MAX(MAP_ID), 0) + 1 FROM BUDGET_SMARTREP_DEPT_MAP", conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT NVL(MAX(MAP_ID), 0) + 1 FROM BUDGET_SMARTREP_DEPT_MAP", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     var raw = cmd.ExecuteScalar();
                     newMapId = raw == DBNull.Value ? 1L : Convert.ToInt64(raw);
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT MAX(MAP_ID)+1", null, 1, sw.Elapsed);
                 }
 
                 // Step 2 — new MAP_DTL_ID
                 long newMapDtlId;
-                using (var cmd = new OracleCommand(
-                    "SELECT NVL(MAX(MAP_DTL_ID), 0) + 1 FROM BUDGET_SMARTREP_DEPT_MAP_DTL", conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT NVL(MAX(MAP_DTL_ID), 0) + 1 FROM BUDGET_SMARTREP_DEPT_MAP_DTL", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     var raw = cmd.ExecuteScalar();
                     newMapDtlId = raw == DBNull.Value ? 1L : Convert.ToInt64(raw);
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT MAX(MAP_DTL_ID)+1", null, 1, sw.Elapsed);
                 }
 
                 // Step 3 — check DEPT_CODE uniqueness across all groups
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE UPPER(DEPT_CODE) = UPPER(:deptCode)",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE UPPER(DEPT_CODE) = UPPER(:deptCode)",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("deptCode", OracleDbType.Varchar2)
                         { Value = deptCode });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_CODE (dup check)", new { deptCode }, count, sw.Elapsed);
                     if (count > 0)
                     {
                         tx.Rollback();
@@ -171,8 +184,9 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
                 const string insertMap = @"
 INSERT INTO BUDGET_SMARTREP_DEPT_MAP (MAP_ID, MAP_NAME, IS_ACTIVE, CREATED_DATE, CREATED_BY)
 VALUES (:mapId, :mapName, 1, SYSDATE, :createdBy)";
-                using (var cmd = new OracleCommand(insertMap, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(insertMap, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -180,7 +194,8 @@ VALUES (:mapId, :mapName, 1, SYSDATE, :createdBy)";
                     cmd.Parameters.Add(new OracleParameter("mapName",   OracleDbType.Varchar2) { Value = mapName });
                     cmd.Parameters.Add(new OracleParameter("createdBy", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(createdBy) ? (object)DBNull.Value : createdBy });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "INSERT DEPT_MAP", new { newMapId, mapName }, rows, sw.Elapsed);
                 }
 
                 // Step 5 — INSERT DEPT_MAP_DTL (MAP_DEPT_ID = MAP_ID as VARCHAR2, confirmed from live data)
@@ -191,8 +206,9 @@ INSERT INTO BUDGET_SMARTREP_DEPT_MAP_DTL
 VALUES
     (:mapDtlId, :mapId, :mapDeptId, :deptCode,
      SYSDATE, TO_DATE('9999-12-31','YYYY-MM-DD'), 1, SYSDATE, :createdBy)";
-                using (var cmd = new OracleCommand(insertDtl, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(insertDtl, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -202,7 +218,8 @@ VALUES
                     cmd.Parameters.Add(new OracleParameter("deptCode",  OracleDbType.Varchar2) { Value = deptCode });
                     cmd.Parameters.Add(new OracleParameter("createdBy", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(createdBy) ? (object)DBNull.Value : createdBy });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "INSERT DEPT_MAP_DTL", new { newMapDtlId, newMapId, deptCode }, rows, sw.Elapsed);
                 }
 
                 // Step 6 — UPSERT BUDGET_SMARTREP_DEPARTMENT so the history table
@@ -217,14 +234,16 @@ WHEN MATCHED THEN
 WHEN NOT MATCHED THEN
     INSERT (DEPARTMENT_CODE, DEPARTMENT_NAME, FILE_ID)
     VALUES (:deptCode, :mapName, 999999)";
-                using (var cmd = new OracleCommand(mergeDeptA, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(mergeDeptA, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("deptCode", OracleDbType.Varchar2) { Value = deptCode });
                     cmd.Parameters.Add(new OracleParameter("mapName",  OracleDbType.Varchar2) { Value = mapName });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "MERGE DEPARTMENT", new { deptCode, mapName }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -236,7 +255,7 @@ WHEN NOT MATCHED THEN
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "AddDepartmentAsync: Oracle error");
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "AddDepartmentAsync transaction", new { mapName, deptCode }, ex);
             throw;
         }
     }
@@ -255,14 +274,16 @@ WHEN NOT MATCHED THEN
                 using var tx = conn.BeginTransaction();
 
                 // Step 1 — verify MAP_ID exists
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP WHERE MAP_ID = :mapId", conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP WHERE MAP_ID = :mapId", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("mapId", OracleDbType.Int64) { Value = mapId });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_MAP (verify exists)", new { mapId }, count, sw.Elapsed);
                     if (count == 0)
                     {
                         tx.Rollback();
@@ -272,15 +293,17 @@ WHEN NOT MATCHED THEN
                 }
 
                 // Step 2 — check DEPT_CODE uniqueness across all groups
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE UPPER(DEPT_CODE) = UPPER(:deptCode)",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE UPPER(DEPT_CODE) = UPPER(:deptCode)",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("deptCode", OracleDbType.Varchar2) { Value = deptCode });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_CODE (dup check)", new { deptCode }, count, sw.Elapsed);
                     if (count > 0)
                     {
                         tx.Rollback();
@@ -291,13 +314,15 @@ WHEN NOT MATCHED THEN
 
                 // Step 3 — new MAP_DTL_ID
                 long newMapDtlId;
-                using (var cmd = new OracleCommand(
-                    "SELECT NVL(MAX(MAP_DTL_ID), 0) + 1 FROM BUDGET_SMARTREP_DEPT_MAP_DTL", conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT NVL(MAX(MAP_DTL_ID), 0) + 1 FROM BUDGET_SMARTREP_DEPT_MAP_DTL", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     var raw = cmd.ExecuteScalar();
                     newMapDtlId = raw == DBNull.Value ? 1L : Convert.ToInt64(raw);
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT MAX(MAP_DTL_ID)+1", null, 1, sw.Elapsed);
                 }
 
                 // Step 4 — INSERT DEPT_MAP_DTL only (do NOT touch existing DTL rows)
@@ -308,8 +333,9 @@ INSERT INTO BUDGET_SMARTREP_DEPT_MAP_DTL
 VALUES
     (:mapDtlId, :mapId, :mapDeptId, :deptCode,
      SYSDATE, TO_DATE('9999-12-31','YYYY-MM-DD'), 1, SYSDATE, :createdBy)";
-                using (var cmd = new OracleCommand(insertDtl, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(insertDtl, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -319,7 +345,8 @@ VALUES
                     cmd.Parameters.Add(new OracleParameter("deptCode",  OracleDbType.Varchar2) { Value = deptCode });
                     cmd.Parameters.Add(new OracleParameter("createdBy", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(createdBy) ? (object)DBNull.Value : createdBy });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "INSERT DEPT_MAP_DTL", new { newMapDtlId, mapId, deptCode }, rows, sw.Elapsed);
                 }
 
                 // Step 5 — UPSERT BUDGET_SMARTREP_DEPARTMENT (same sentinel as Case A).
@@ -331,14 +358,16 @@ WHEN MATCHED THEN
 WHEN NOT MATCHED THEN
     INSERT (DEPARTMENT_CODE, DEPARTMENT_NAME, FILE_ID)
     VALUES (:deptCode, :mapName, 999999)";
-                using (var cmd = new OracleCommand(mergeDeptB, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(mergeDeptB, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("deptCode", OracleDbType.Varchar2) { Value = deptCode });
                     cmd.Parameters.Add(new OracleParameter("mapName",  OracleDbType.Varchar2) { Value = mapName });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "MERGE DEPARTMENT", new { deptCode, mapName }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -349,7 +378,7 @@ WHEN NOT MATCHED THEN
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "AddDeptCodeAsync: Oracle error");
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "AddDeptCodeAsync transaction", new { mapId, deptCode }, ex);
             throw;
         }
     }
@@ -379,8 +408,10 @@ WHERE  MAP_ID = :mapId";
                 cmd.Parameters.Add(new OracleParameter("updatedBy", OracleDbType.Varchar2)
                     { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                 cmd.Parameters.Add(new OracleParameter("mapId",     OracleDbType.Int64)    { Value = mapId });
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 var rows = cmd.ExecuteNonQuery();
+                _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP.MAP_NAME", new { mapId, mapName }, rows, sw.Elapsed);
                 if (rows > 0)
                     _logger.LogInformation(
                         "EditNameAsync: updated MAP_ID={MapId} to name={MapName}", mapId, mapName);
@@ -389,7 +420,7 @@ WHERE  MAP_ID = :mapId";
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "EditNameAsync: Oracle error MAP_ID={MapId}", mapId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP.MAP_NAME", new { mapId, mapName }, ex);
             throw;
         }
     }
@@ -409,15 +440,17 @@ WHERE  MAP_ID = :mapId";
 
                 // Step 1 — Verify DTL row exists and capture its current MAP_ID
                 long currentMapId;
-                using (var cmd = new OracleCommand(
-                    "SELECT MAP_ID FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_DTL_ID = :dtlId",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT MAP_ID FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_DTL_ID = :dtlId",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("dtlId", OracleDbType.Int64) { Value = dtlId });
                     var raw = cmd.ExecuteScalar();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT DEPT_MAP_DTL.MAP_ID", new { dtlId }, raw is (null or DBNull) ? 0 : 1, sw.Elapsed);
                     if (raw is null || raw == DBNull.Value)
                     {
                         tx.Rollback();
@@ -435,15 +468,17 @@ WHERE  MAP_ID = :mapId";
                 }
 
                 // Step 3 — Verify target MAP_ID exists
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP WHERE MAP_ID = :targetMapId",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP WHERE MAP_ID = :targetMapId",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("targetMapId", OracleDbType.Int64) { Value = targetMapId });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_MAP (verify target)", new { targetMapId }, count, sw.Elapsed);
                     if (count == 0)
                     {
                         tx.Rollback();
@@ -460,8 +495,9 @@ SET    MAP_ID       = :targetMapId,
        UPDATED_DATE = SYSDATE,
        UPDATED_BY   = :updatedBy
 WHERE  MAP_DTL_ID = :dtlId";
-                using (var cmd = new OracleCommand(updateSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(updateSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -471,6 +507,7 @@ WHERE  MAP_DTL_ID = :dtlId";
                         { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                     cmd.Parameters.Add(new OracleParameter("dtlId",          OracleDbType.Int64)    { Value = dtlId });
                     var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP_DTL (reassign)", new { dtlId, targetMapId }, rows, sw.Elapsed);
                     if (rows == 0)
                     {
                         tx.Rollback();
@@ -486,7 +523,7 @@ WHERE  MAP_DTL_ID = :dtlId";
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "ReassignDeptCodeAsync: Oracle error DTL_ID={DtlId}", dtlId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "ReassignDeptCodeAsync transaction", new { dtlId, targetMapId }, ex);
             throw;
         }
     }
@@ -518,8 +555,10 @@ WHERE  MAP_ID = :mapId";
                 cmd.Parameters.Add(new OracleParameter("updatedBy", OracleDbType.Varchar2)
                     { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                 cmd.Parameters.Add(new OracleParameter("mapId",     OracleDbType.Int64)    { Value = mapId });
+                var sw = Stopwatch.StartNew();
                 conn.Open();
-                cmd.ExecuteNonQuery();
+                var rows = cmd.ExecuteNonQuery();
+                _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP.IS_ACTIVE", new { mapId, isActive }, rows, sw.Elapsed);
                 _logger.LogInformation(
                     "SetDepartmentActiveAsync: MAP_ID={MapId} IS_ACTIVE={Flag}",
                     mapId, isActive ? 1 : 0);
@@ -527,7 +566,7 @@ WHERE  MAP_ID = :mapId";
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "SetDepartmentActiveAsync: Oracle error MAP_ID={MapId}", mapId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP.IS_ACTIVE", new { mapId, isActive }, ex);
             throw;
         }
     }
@@ -546,16 +585,18 @@ WHERE  MAP_ID = :mapId";
                 using var tx = conn.BeginTransaction();
 
                 // Step 1 — verify the DTL row belongs to the specified MAP_ID
-                using (var cmd = new OracleCommand(
-                    @"SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL
-                      WHERE MAP_DTL_ID = :dtlId AND MAP_ID = :mapId", conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        @"SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL
+                          WHERE MAP_DTL_ID = :dtlId AND MAP_ID = :mapId", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("dtlId", OracleDbType.Int64) { Value = dtlId });
                     cmd.Parameters.Add(new OracleParameter("mapId", OracleDbType.Int64) { Value = mapId });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_MAP_DTL (verify belongs)", new { dtlId, mapId }, count, sw.Elapsed);
                     if (count == 0)
                     {
                         tx.Rollback();
@@ -578,8 +619,9 @@ SET    EFFECTIVE_START_DATE = (
        UPDATED_DATE = SYSDATE,
        UPDATED_BY   = :updatedBy
 WHERE  MAP_DTL_ID = :dtlId";
-                using (var cmd = new OracleCommand(updateSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(updateSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -588,6 +630,7 @@ WHERE  MAP_DTL_ID = :dtlId";
                         { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                     cmd.Parameters.Add(new OracleParameter("dtlId",     OracleDbType.Int64)    { Value = dtlId });
                     var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP_DTL.EFFECTIVE_START_DATE", new { dtlId, mapId }, rows, sw.Elapsed);
                     if (rows == 0)
                     {
                         tx.Rollback();
@@ -616,8 +659,9 @@ WHERE  m.MAP_ID = :mapId
            JOIN   BUDGET_SMARTREP_DEPARTMENT  dep ON dep.DEPARTMENT_CODE = d.DEPT_CODE
            WHERE  d.MAP_DTL_ID = :dtlId
        )";
-                using (var cmd = new OracleCommand(syncMapNameSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(syncMapNameSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -625,7 +669,8 @@ WHERE  m.MAP_ID = :mapId
                     cmd.Parameters.Add(new OracleParameter("updatedBy", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                     cmd.Parameters.Add(new OracleParameter("mapId",     OracleDbType.Int64)    { Value = mapId });
-                    cmd.ExecuteNonQuery();   // 0 rows = no matching DEPARTMENT row; harmless
+                    var rows = cmd.ExecuteNonQuery();   // 0 rows = no matching DEPARTMENT row; harmless
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP.MAP_NAME (sync)", new { dtlId, mapId }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -636,7 +681,7 @@ WHERE  m.MAP_ID = :mapId
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "SetPrimaryDeptCodeAsync: Oracle error DTL_ID={DtlId}", dtlId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "SetPrimaryDeptCodeAsync transaction", new { dtlId, mapId }, ex);
             throw;
         }
     }
@@ -675,7 +720,9 @@ WHERE  d1.MAP_DTL_ID  = :dtlId
                         BindByName  = true,
                     };
                     checkCmd.Parameters.Add(new OracleParameter("dtlId", OracleDbType.Int64) { Value = dtlId });
+                    var checkSw = Stopwatch.StartNew();
                     var isPrimary = Convert.ToInt32(checkCmd.ExecuteScalar()) > 0;
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_MAP_DTL (is primary)", new { dtlId }, isPrimary ? 1 : 0, checkSw.Elapsed);
                     if (isPrimary)
                     {
                         tx.Rollback();
@@ -690,8 +737,9 @@ SET    CURRENT_FLAG = :flag,
        UPDATED_DATE = SYSDATE,
        UPDATED_BY   = :updatedBy
 WHERE  MAP_DTL_ID   = :dtlId";
-                using (var cmd = new OracleCommand(updateSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(updateSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -700,6 +748,7 @@ WHERE  MAP_DTL_ID   = :dtlId";
                         { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                     cmd.Parameters.Add(new OracleParameter("dtlId",     OracleDbType.Int64)    { Value = dtlId });
                     var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP_DTL.CURRENT_FLAG", new { dtlId, isActive }, rows, sw.Elapsed);
                     if (rows == 0)
                     {
                         tx.Rollback();
@@ -715,7 +764,7 @@ WHERE  MAP_DTL_ID   = :dtlId";
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "SetDeptCodeActiveAsync: Oracle error DTL_ID={DtlId}", dtlId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "SetDeptCodeActiveAsync transaction", new { dtlId, isActive }, ex);
             throw;
         }
     }
@@ -736,15 +785,17 @@ WHERE  MAP_DTL_ID   = :dtlId";
                 using var tx = conn.BeginTransaction();
 
                 // Step 1 — verify DTL row exists
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_DTL_ID = :dtlId",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_DTL_ID = :dtlId",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("dtlId", OracleDbType.Int64) { Value = dtlId });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_MAP_DTL (verify exists)", new { dtlId }, count, sw.Elapsed);
                     if (count == 0)
                     {
                         tx.Rollback();
@@ -753,17 +804,19 @@ WHERE  MAP_DTL_ID   = :dtlId";
                 }
 
                 // Step 2 — check code uniqueness (allow same code on the same DTL row)
-                using (var cmd = new OracleCommand(
-                    @"SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL
-                      WHERE UPPER(DEPT_CODE) = UPPER(:deptCode) AND MAP_DTL_ID <> :dtlId",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        @"SELECT COUNT(1) FROM BUDGET_SMARTREP_DEPT_MAP_DTL
+                          WHERE UPPER(DEPT_CODE) = UPPER(:deptCode) AND MAP_DTL_ID <> :dtlId",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("deptCode", OracleDbType.Varchar2) { Value = deptCode });
                     cmd.Parameters.Add(new OracleParameter("dtlId",    OracleDbType.Int64)    { Value = dtlId });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT COUNT DEPT_CODE (dup check)", new { deptCode, dtlId }, count, sw.Elapsed);
                     if (count > 0)
                     {
                         tx.Rollback();
@@ -782,8 +835,9 @@ SET    DEPT_CODE            = :deptCode,
        UPDATED_DATE         = SYSDATE,
        UPDATED_BY           = :updatedBy
 WHERE  MAP_DTL_ID = :dtlId";
-                using (var cmd = new OracleCommand(updateDtlSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(updateDtlSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -794,6 +848,7 @@ WHERE  MAP_DTL_ID = :dtlId";
                         { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                     cmd.Parameters.Add(new OracleParameter("dtlId",     OracleDbType.Int64)    { Value = dtlId });
                     var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP_DTL (edit)", new { dtlId, deptCode }, rows, sw.Elapsed);
                     if (rows == 0)
                     {
                         tx.Rollback();
@@ -813,14 +868,16 @@ WHEN MATCHED THEN
 WHEN NOT MATCHED THEN
     INSERT (DEPARTMENT_CODE, DEPARTMENT_NAME, FILE_ID)
     VALUES (:deptCode, :deptName, 999999)";
-                using (var cmd = new OracleCommand(mergeDeptSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(mergeDeptSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("deptCode", OracleDbType.Varchar2) { Value = deptCode });
                     cmd.Parameters.Add(new OracleParameter("deptName", OracleDbType.Varchar2) { Value = deptName });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "MERGE DEPARTMENT", new { deptCode, deptName }, rows, sw.Elapsed);
                 }
 
                 // Step 5 — also sync MAP_NAME on the parent header so the page heading is up to date.
@@ -834,8 +891,9 @@ SET    MAP_NAME     = :deptName,
 WHERE  MAP_ID = (
     SELECT MAP_ID FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_DTL_ID = :dtlId
 )";
-                using (var cmd = new OracleCommand(updateMapNameSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(updateMapNameSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -843,7 +901,8 @@ WHERE  MAP_ID = (
                     cmd.Parameters.Add(new OracleParameter("updatedBy", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(updatedBy) ? (object)DBNull.Value : updatedBy });
                     cmd.Parameters.Add(new OracleParameter("dtlId",     OracleDbType.Int64)    { Value = dtlId });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "UPDATE DEPT_MAP.MAP_NAME (sync)", new { dtlId, deptName }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -854,7 +913,7 @@ WHERE  MAP_ID = (
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "EditDeptCodeAsync: Oracle error DTL_ID={DtlId}", dtlId);
+            _appLogger.DbError(nameof(OracleDepartmentManagementRepository), "EditDeptCodeAsync transaction", new { dtlId, deptCode }, ex);
             throw;
         }
     }

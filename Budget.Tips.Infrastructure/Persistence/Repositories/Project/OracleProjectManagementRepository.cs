@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.ViewModels.Project;
 using Microsoft.Extensions.Configuration;
@@ -32,10 +33,12 @@ public sealed class OracleProjectManagementRepository : IProjectManagementReposi
     // so it matches the Budget Overview's file scoping.
     private readonly long _baselineFileIdMin;
     private readonly ILogger<OracleProjectManagementRepository> _logger;
+    private readonly IAppLogger _appLogger;
 
     public OracleProjectManagementRepository(
         IConfiguration configuration,
-        ILogger<OracleProjectManagementRepository> logger)
+        ILogger<OracleProjectManagementRepository> logger,
+        IAppLogger appLogger)
     {
         _connectionString = configuration.GetConnectionString("Oracle")
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
@@ -43,6 +46,7 @@ public sealed class OracleProjectManagementRepository : IProjectManagementReposi
             long.TryParse((configuration["BudgetBaseline:FileIdMain"] ?? "").Split(',')[0].Trim(),
                           out var min) ? min : 900000L;
         _logger = logger;
+        _appLogger = appLogger;
     }
 
     // ── Read: all ─────────────────────────────────────────────────────────────
@@ -68,12 +72,12 @@ ORDER  BY p.PROJECT_CODE";
                     CommandType    = CommandType.Text,
                     CommandTimeout = CommandTimeout,
                 };
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
-
-                _logger.LogInformation("GetAllAsync: loaded {Rows} project groups", dt.Rows.Count);
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT (grouped)", null, dt.Rows.Count, sw.Elapsed);
 
                 return dt.Rows.Cast<DataRow>()
                     .Select(r => new ProjectListItemVm(
@@ -87,7 +91,7 @@ ORDER  BY p.PROJECT_CODE";
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetAllAsync: Oracle error reading BUDGET_SMARTREP_PROJECT");
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "SELECT PROJECT (grouped)", null, ex);
             throw;
         }
     }
@@ -131,10 +135,12 @@ ORDER  BY p.DEPARTMENT_CODE";
                 };
                 cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
 
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT (by code)", new { projectCode }, dt.Rows.Count, sw.Elapsed);
 
                 if (dt.Rows.Count == 0) return null;
 
@@ -208,10 +214,12 @@ ORDER  BY EFFECTIVE_DATE DESC";
                 };
                 cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
 
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT_LOG", new { projectCode }, dt.Rows.Count, sw.Elapsed);
 
                 return (IReadOnlyList<ProjectLogEntryVm>)dt.Rows.Cast<DataRow>()
                     .Select(r => new ProjectLogEntryVm(
@@ -238,11 +246,12 @@ ORDER  BY EFFECTIVE_DATE DESC";
                 "GetLogAsync: column name mismatch in BUDGET_SMARTREP_PROJECT_LOG. " +
                 "Returning empty log. Verify trigger body and update the SQL. ORA={Ora}",
                 oex.Number);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "SELECT PROJECT_LOG", new { projectCode }, oex);
             return Array.Empty<ProjectLogEntryVm>();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetLogAsync: Oracle error for PROJECT_CODE={Code}", projectCode);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "SELECT PROJECT_LOG", new { projectCode }, ex);
             return Array.Empty<ProjectLogEntryVm>(); // log errors are non-fatal
         }
     }
@@ -255,7 +264,7 @@ ORDER  BY EFFECTIVE_DATE DESC";
     /// Throws <see cref="InvalidOperationException"/> when no active code is found.
     /// Must be called inside an open connection + optional transaction.
     /// </summary>
-    private static string ResolveMapIdToDeptCode(
+    private string ResolveMapIdToDeptCode(
         OracleConnection conn, OracleTransaction? tx, long mapId)
     {
         const string sql = @"
@@ -278,7 +287,9 @@ WHERE  ROWNUM = 1";
         };
         cmd.Parameters.Add(new OracleParameter("mapId", OracleDbType.Int64) { Value = mapId });
 
+        var sw = Stopwatch.StartNew();
         var result = cmd.ExecuteScalar();
+        _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE (resolve)", new { mapId }, result is (null or DBNull) ? 0 : 1, sw.Elapsed);
         if (result is null or DBNull)
             throw new InvalidOperationException(
                 $"Department MAP_ID={mapId} has no active DEPT_CODE (CURRENT_FLAG=1). " +
@@ -322,12 +333,15 @@ WHERE  ROWNUM = 1";
                 };
                 cmd.Parameters.Add(outCode);
 
+                var sw = Stopwatch.StartNew();
                 cmd.ExecuteNonQuery();
 
                 var raw = outCode.Value;
                 string? code = raw is OracleString os
                     ? (os.IsNull ? null : os.Value)
                     : (raw is null or DBNull ? null : raw.ToString());
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "PKG_BUDGET_SMARTREP_MANAGE.SP_CREATE_PROJECT_WEBAPP",
+                    new { mapId, deptCode, fiscalYear }, string.IsNullOrWhiteSpace(code) ? 0 : 1, sw.Elapsed);
                 if (string.IsNullOrWhiteSpace(code))
                     throw new InvalidOperationException(
                         $"SP_CREATE_PROJECT_WEBAPP returned no PROJECT_CODE for mapId={mapId}, year={fiscalYear}.");
@@ -340,7 +354,7 @@ WHERE  ROWNUM = 1";
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "CreateProjectAutoCodeAsync: Oracle error for mapId={MapId}, year={Year}", mapId, fiscalYear);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "PKG_BUDGET_SMARTREP_MANAGE.SP_CREATE_PROJECT_WEBAPP", new { mapId, fiscalYear }, ex);
             throw;
         }
     }
@@ -375,13 +389,15 @@ WHERE  BUDGET_TYPE = 'Project'
                 };
                 cmd.Parameters.Add(new OracleParameter("base", OracleDbType.Varchar2) { Value = baseCode });
 
+                var sw = Stopwatch.StartNew();
                 var run = Convert.ToInt32(cmd.ExecuteScalar());
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT next PROJECT_CODE run", new { mapId, baseCode }, 1, sw.Elapsed);
                 return baseCode + run.ToString("D3");
             });
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "PreviewNextProjectCodeAsync: Oracle error for mapId={MapId}, year={Year}", mapId, fiscalYear);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "SELECT next PROJECT_CODE run", new { mapId, fiscalYear }, ex);
             throw;
         }
     }
@@ -398,18 +414,20 @@ WHERE  BUDGET_TYPE = 'Project'
 
                 // All DEPT_CODEs ever used by this MapId (current + historical) — §5.1.
                 var deptCodes = new List<string>();
-                using (var dcmd = new OracleCommand(
-                    "SELECT DEPT_CODE FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_ID = :m", conn)
                 {
-                    CommandType    = CommandType.Text,
-                    CommandTimeout = CommandTimeout,
-                    BindByName     = true,
-                })
-                {
+                    var sw = Stopwatch.StartNew();
+                    using var dcmd = new OracleCommand(
+                        "SELECT DEPT_CODE FROM BUDGET_SMARTREP_DEPT_MAP_DTL WHERE MAP_ID = :m", conn)
+                    {
+                        CommandType    = CommandType.Text,
+                        CommandTimeout = CommandTimeout,
+                        BindByName     = true,
+                    };
                     dcmd.Parameters.Add(new OracleParameter("m", OracleDbType.Int64) { Value = mapId });
                     using var dr = dcmd.ExecuteReader();
                     while (dr.Read())
                         if (!dr.IsDBNull(0)) deptCodes.Add(dr.GetString(0));
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE (by mapId)", new { mapId }, deptCodes.Count, sw.Elapsed);
                 }
 
                 // The modal lists projects relevant to the SELECTED fiscal year for this MapId:
@@ -490,9 +508,11 @@ ORDER  BY PROJECT_CODE";
                     cmd.Parameters.Add(new OracleParameter("kw", OracleDbType.Varchar2)
                         { Value = "%" + keyword!.Trim().ToUpperInvariant() + "%" });
 
+                var mainSw = Stopwatch.StartNew();
                 using var reader = cmd.ExecuteReader();
                 var dt = new DataTable();
                 dt.Load(reader);
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT+VW_BUDGET_SR_PROJECT_BY_YEAR (manage list)", new { mapId, fiscalYear, keyword }, dt.Rows.Count, mainSw.Elapsed);
 
                 return (IReadOnlyList<ManageProjectItem>)dt.Rows.Cast<DataRow>()
                     .Select(r => new ManageProjectItem(
@@ -506,7 +526,7 @@ ORDER  BY PROJECT_CODE";
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "GetByMapAndYearAsync: Oracle error for mapId={MapId}, year={Year}", mapId, fiscalYear);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "SELECT PROJECT+VW_BUDGET_SR_PROJECT_BY_YEAR (manage list)", new { mapId, fiscalYear, keyword }, ex);
             throw;
         }
     }
@@ -539,13 +559,16 @@ FROM   dual";
                 };
                 cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
 
+                var sw = Stopwatch.StartNew();
                 conn.Open();
-                return Convert.ToInt32(cmd.ExecuteScalar()) == 1;
+                var inUse = Convert.ToInt32(cmd.ExecuteScalar()) == 1;
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT in-use check", new { projectCode }, inUse ? 1 : 0, sw.Elapsed);
+                return inUse;
             });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "IsProjectInUseAsync: Oracle error for PROJECT_CODE={Code}", projectCode);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "SELECT PROJECT in-use check", new { projectCode }, ex);
             throw;
         }
     }
@@ -565,15 +588,17 @@ FROM   dual";
                 using var tx = conn.BeginTransaction();
 
                 // Guard: PROJECT_CODE must not already exist (any BUDGET_TYPE or DEPT_CODE).
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_PROJECT WHERE UPPER(PROJECT_CODE) = UPPER(:code)",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_PROJECT WHERE UPPER(PROJECT_CODE) = UPPER(:code)",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT COUNT PROJECT (dup check)", new { projectCode }, count, sw.Elapsed);
                     if (count > 0)
                     {
                         tx.Rollback();
@@ -592,8 +617,9 @@ INSERT INTO BUDGET_SMARTREP_PROJECT
 VALUES
     (:deptCode, :budgetType, :projectCode, :projectName, :fileId)";
 
-                using (var cmd = new OracleCommand(insertSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(insertSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -603,7 +629,8 @@ VALUES
                     cmd.Parameters.Add(new OracleParameter("projectName", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(projectName) ? (object)DBNull.Value : projectName });
                     cmd.Parameters.Add(new OracleParameter("fileId",      OracleDbType.Int64)    { Value = WebAppFileId });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "INSERT PROJECT", new { projectCode, deptCode }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -614,7 +641,7 @@ VALUES
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "AddProjectAsync: Oracle error for PROJECT_CODE={Code}", projectCode);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "AddProjectAsync transaction", new { projectCode, mapId }, ex);
             throw;
         }
     }
@@ -633,15 +660,17 @@ VALUES
                 using var tx = conn.BeginTransaction();
 
                 // Guard: project must exist.
-                using (var cmd = new OracleCommand(
-                    "SELECT MAX(NVL(PROJECT_NAME,'')) FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :code",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT MAX(NVL(PROJECT_NAME,'')) FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :code",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
                     var raw = cmd.ExecuteScalar();
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT_NAME (verify exists)", new { projectCode }, raw is (null or DBNull) ? 0 : 1, sw.Elapsed);
                     if (raw is null or DBNull)
                     {
                         tx.Rollback();
@@ -655,24 +684,27 @@ VALUES
 
                 // Retrieve existing PROJECT_NAME so we can copy it to the new row.
                 string existingName;
-                using (var cmd = new OracleCommand(
-                    "SELECT MAX(NVL(PROJECT_NAME,'')) FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :code",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT MAX(NVL(PROJECT_NAME,'')) FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :code",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
                     existingName = (cmd.ExecuteScalar() as string) ?? string.Empty;
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT_NAME (copy existing)", new { projectCode }, 1, sw.Elapsed);
                 }
 
                 // Guard: assignment must not already exist.
-                using (var cmd = new OracleCommand(@"
+                {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(@"
 SELECT COUNT(1) FROM BUDGET_SMARTREP_PROJECT
 WHERE  DEPARTMENT_CODE = :deptCode
   AND  BUDGET_TYPE     = :budgetType
-  AND  PROJECT_CODE    = :projectCode", conn))
-                {
+  AND  PROJECT_CODE    = :projectCode", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -680,6 +712,7 @@ WHERE  DEPARTMENT_CODE = :deptCode
                     cmd.Parameters.Add(new OracleParameter("budgetType",  OracleDbType.Varchar2) { Value = DefaultBudgetType });
                     cmd.Parameters.Add(new OracleParameter("projectCode", OracleDbType.Varchar2) { Value = projectCode });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT COUNT PROJECT (assignment dup check)", new { deptCode, projectCode }, count, sw.Elapsed);
                     if (count > 0)
                     {
                         tx.Rollback();
@@ -695,8 +728,9 @@ INSERT INTO BUDGET_SMARTREP_PROJECT
 VALUES
     (:deptCode, :budgetType, :projectCode, :projectName, :fileId)";
 
-                using (var cmd = new OracleCommand(insertSql, conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(insertSql, conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
@@ -706,7 +740,8 @@ VALUES
                     cmd.Parameters.Add(new OracleParameter("projectName", OracleDbType.Varchar2)
                         { Value = string.IsNullOrWhiteSpace(existingName) ? (object)DBNull.Value : existingName });
                     cmd.Parameters.Add(new OracleParameter("fileId",      OracleDbType.Int64)    { Value = WebAppFileId });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "INSERT PROJECT (add dept)", new { deptCode, projectCode }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -717,8 +752,7 @@ VALUES
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "AddDepartmentAsync: Oracle error for PROJECT_CODE={Code} MapId={MapId}",
-                projectCode, mapId);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "AddDepartmentAsync transaction", new { projectCode, mapId }, ex);
             throw;
         }
     }
@@ -748,8 +782,10 @@ WHERE  PROJECT_CODE = :projectCode", conn)
                 cmd.Parameters.Add(new OracleParameter("projectName", OracleDbType.Varchar2)
                     { Value = string.IsNullOrWhiteSpace(projectName) ? (object)DBNull.Value : projectName });
                 cmd.Parameters.Add(new OracleParameter("projectCode", OracleDbType.Varchar2) { Value = projectCode });
+                var sw = Stopwatch.StartNew();
                 conn.Open();
                 var rows = cmd.ExecuteNonQuery();
+                _appLogger.DbCall(nameof(OracleProjectManagementRepository), "UPDATE PROJECT.PROJECT_NAME", new { projectCode, projectName }, rows, sw.Elapsed);
                 _logger.LogInformation(
                     "UpdateProjectAsync: updated {Rows} rows for PROJECT_CODE={Code} name={Name}",
                     rows, projectCode, projectName);
@@ -757,7 +793,7 @@ WHERE  PROJECT_CODE = :projectCode", conn)
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "UpdateProjectAsync: Oracle error for PROJECT_CODE={Code}", projectCode);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "UPDATE PROJECT.PROJECT_NAME", new { projectCode, projectName }, ex);
             throw;
         }
     }
@@ -777,15 +813,17 @@ WHERE  PROJECT_CODE = :projectCode", conn)
                 using var tx = conn.BeginTransaction();
 
                 // Orphan protection: reject if this is the last assignment.
-                using (var cmd = new OracleCommand(
-                    "SELECT COUNT(1) FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :code",
-                    conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(
+                        "SELECT COUNT(1) FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :code",
+                        conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
                     var count = Convert.ToInt32(cmd.ExecuteScalar());
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT COUNT PROJECT (orphan check)", new { projectCode }, count, sw.Elapsed);
                     if (count <= 1)
                     {
                         tx.Rollback();
@@ -796,19 +834,21 @@ WHERE  PROJECT_CODE = :projectCode", conn)
                 }
 
                 // DELETE the specific PK row.
-                using (var cmd = new OracleCommand(@"
+                {
+                    var sw = Stopwatch.StartNew();
+                    using var cmd = new OracleCommand(@"
 DELETE FROM BUDGET_SMARTREP_PROJECT
 WHERE  PROJECT_CODE    = :projectCode
   AND  DEPARTMENT_CODE = :deptCode
-  AND  BUDGET_TYPE     = :budgetType", conn))
-                {
+  AND  BUDGET_TYPE     = :budgetType", conn);
                     cmd.CommandType = CommandType.Text;
                     cmd.Transaction = tx;
                     cmd.BindByName  = true;
                     cmd.Parameters.Add(new OracleParameter("projectCode", OracleDbType.Varchar2) { Value = projectCode });
                     cmd.Parameters.Add(new OracleParameter("deptCode",    OracleDbType.Varchar2) { Value = departmentCode });
                     cmd.Parameters.Add(new OracleParameter("budgetType",  OracleDbType.Varchar2) { Value = budgetType });
-                    cmd.ExecuteNonQuery();
+                    var rows = cmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "DELETE PROJECT (remove dept)", new { projectCode, departmentCode, budgetType }, rows, sw.Elapsed);
                 }
 
                 tx.Commit();
@@ -819,9 +859,7 @@ WHERE  PROJECT_CODE    = :projectCode
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex,
-                "RemoveDepartmentAsync: Oracle error for PROJECT_CODE={Code} dept={Dept}",
-                projectCode, departmentCode);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "RemoveDepartmentAsync transaction", new { projectCode, departmentCode }, ex);
             throw;
         }
     }
@@ -844,19 +882,22 @@ WHERE  PROJECT_CODE    = :projectCode
 
                 // 1. Re-check the lock INSIDE the tx — guards a concurrent submit landing between
                 //    the modal's list render and this click. Same rule as IsProjectInUseAsync.
-                using (var lockCmd = new OracleCommand(@"
+                {
+                    var sw = Stopwatch.StartNew();
+                    using var lockCmd = new OracleCommand(@"
 SELECT CASE WHEN EXISTS (
            SELECT 1 FROM BUDGET_SMARTREP_BUDGET_REQUEST
            WHERE PROJECT_CODE = :code
              AND NVL(UPPER(TRIM(STATUS)), 'UNKNOWN') <> 'DRAFT'
        ) THEN 1 ELSE 0 END
-FROM   dual", conn))
-                {
+FROM   dual", conn);
                     lockCmd.CommandType = CommandType.Text;
                     lockCmd.Transaction = tx;
                     lockCmd.BindByName  = true;
                     lockCmd.Parameters.Add(new OracleParameter("code", OracleDbType.Varchar2) { Value = projectCode });
-                    if (Convert.ToInt32(lockCmd.ExecuteScalar()) == 1)
+                    var locked = Convert.ToInt32(lockCmd.ExecuteScalar()) == 1;
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT lock check (delete)", new { projectCode }, locked ? 1 : 0, sw.Elapsed);
+                    if (locked)
                     {
                         tx.Rollback();
                         throw new InvalidOperationException("โปรเจกต์นี้ส่งงบประมาณแล้ว ลบไม่ได้");
@@ -865,10 +906,11 @@ FROM   dual", conn))
 
                 // 2. Collect the Draft request ids attached to this project (usually 0 or 1).
                 var draftIds = new List<long>();
-                using (var idCmd = new OracleCommand(@"
-SELECT REQUEST_ID FROM BUDGET_SMARTREP_BUDGET_REQUEST
-WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", conn))
                 {
+                    var sw = Stopwatch.StartNew();
+                    using var idCmd = new OracleCommand(@"
+SELECT REQUEST_ID FROM BUDGET_SMARTREP_BUDGET_REQUEST
+WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", conn);
                     idCmd.CommandType = CommandType.Text;
                     idCmd.Transaction = tx;
                     idCmd.BindByName  = true;
@@ -876,6 +918,7 @@ WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", c
                     using var rdr = idCmd.ExecuteReader();
                     while (rdr.Read())
                         if (!rdr.IsDBNull(0)) draftIds.Add(Convert.ToInt64(rdr.GetValue(0)));
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT BUDGET_REQUEST.REQUEST_ID (draft ids)", new { projectCode }, draftIds.Count, sw.Elapsed);
                 }
 
                 // 3. Cascade-delete each Draft request's children before the header — bind every
@@ -899,6 +942,7 @@ WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", c
                         "BUDGET_SMARTREP_REQUEST_DETAIL",
                     })
                     {
+                        var sw = Stopwatch.StartNew();
                         using var delCmd = new OracleCommand(
                             $"DELETE FROM {table} WHERE REQUEST_ID IN ({inClause})", conn)
                         {
@@ -908,9 +952,11 @@ WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", c
                         };
                         BindIds(delCmd);
                         var affected = delCmd.ExecuteNonQuery();
+                        _appLogger.DbCall(nameof(OracleProjectManagementRepository), $"DELETE {table} (cascade)", new { draftIdCount = draftIds.Count }, affected, sw.Elapsed);
                         if (table == "BUDGET_SMARTREP_REQUEST_DETAIL") detailRows = affected;
                     }
 
+                    var reqSw = Stopwatch.StartNew();
                     using var delReqCmd = new OracleCommand(
                         $"DELETE FROM BUDGET_SMARTREP_BUDGET_REQUEST WHERE REQUEST_ID IN ({inClause})", conn)
                     {
@@ -919,20 +965,23 @@ WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", c
                         BindByName  = true,
                     };
                     BindIds(delReqCmd);
-                    delReqCmd.ExecuteNonQuery();
+                    var reqRows = delReqCmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "DELETE BUDGET_REQUEST (cascade)", new { draftIdCount = draftIds.Count }, reqRows, reqSw.Elapsed);
                 }
 
                 // 4. DELETE the project itself.
-                using (var delProjCmd = new OracleCommand(
-                    "DELETE FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :projectCode", conn)
                 {
-                    CommandType = CommandType.Text,
-                    Transaction = tx,
-                    BindByName  = true,
-                })
-                {
+                    var sw = Stopwatch.StartNew();
+                    using var delProjCmd = new OracleCommand(
+                        "DELETE FROM BUDGET_SMARTREP_PROJECT WHERE PROJECT_CODE = :projectCode", conn)
+                    {
+                        CommandType = CommandType.Text,
+                        Transaction = tx,
+                        BindByName  = true,
+                    };
                     delProjCmd.Parameters.Add(new OracleParameter("projectCode", OracleDbType.Varchar2) { Value = projectCode });
-                    delProjCmd.ExecuteNonQuery();
+                    var rows = delProjCmd.ExecuteNonQuery();
+                    _appLogger.DbCall(nameof(OracleProjectManagementRepository), "DELETE PROJECT", new { projectCode }, rows, sw.Elapsed);
                 }
 
                 // 5. Commit.
@@ -945,7 +994,7 @@ WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", c
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            _logger.LogError(ex, "DeleteProjectAsync: Oracle error for PROJECT_CODE={Code}", projectCode);
+            _appLogger.DbError(nameof(OracleProjectManagementRepository), "DeleteProjectAsync transaction", new { projectCode }, ex);
             throw;
         }
     }

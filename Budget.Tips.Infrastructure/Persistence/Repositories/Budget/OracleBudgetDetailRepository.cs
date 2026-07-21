@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.Exceptions;
 using Budget.Tips.Application.Models.Budget;
@@ -21,6 +22,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
     private readonly IBudgetAccountVisibilityService       _accountVisibility;
     private readonly IAdUserResolver                       _adResolver;
     private readonly ILogger<OracleBudgetDetailRepository> _logger;
+    private readonly IAppLogger                            _appLogger;
 
     private const string BRAIN_ACCOUNT_CODE = "60207001";
 
@@ -55,7 +57,8 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         IBudgetAccountRepository              accountRepo,
         IBudgetAccountVisibilityService       accountVisibility,
         IAdUserResolver                       adResolver,
-        ILogger<OracleBudgetDetailRepository> logger)
+        ILogger<OracleBudgetDetailRepository> logger,
+        IAppLogger                            appLogger)
     {
         _connStr           = cfg["ConnectionStrings:Oracle"]!;
         _wizardRepo        = wizardRepo;
@@ -63,6 +66,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         _accountVisibility = accountVisibility;
         _adResolver        = adResolver;
         _logger            = logger;
+        _appLogger         = appLogger;
     }
 
     // ── GetDetailAsync ───────────────────────────────────────────
@@ -185,7 +189,18 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             parentCommentId.HasValue ? (object)parentCommentId.Value : DBNull.Value;
         cmd.Parameters.Add(":attachPath", OracleDbType.Varchar2).Value =
             string.IsNullOrEmpty(attachmentPath) ? (object)DBNull.Value : attachmentPath;
-        await cmd.ExecuteNonQueryAsync(ct);
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var rows = await cmd.ExecuteNonQueryAsync(ct);
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "INSERT REQ_COMMENT", new { requestId, commentType }, rows, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "INSERT REQ_COMMENT", new { requestId, commentType }, ex);
+            throw;
+        }
     }
 
     // ── GetStatusAsync ───────────────────────────────────────────
@@ -200,9 +215,25 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         using var cmd = new OracleCommand(sql, con);
         cmd.BindByName = true;
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        if (!await rdr.ReadAsync(ct)) return null;
-        return rdr.IsDBNull(0) ? null : rdr.GetString(0);
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            if (!await rdr.ReadAsync(ct))
+            {
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT BUDGET_REQUEST.STATUS", new { requestId }, 0, sw.Elapsed);
+                return null;
+            }
+            var status = rdr.IsDBNull(0) ? null : rdr.GetString(0);
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT BUDGET_REQUEST.STATUS", new { requestId }, 1, sw.Elapsed);
+            return status;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT BUDGET_REQUEST.STATUS", new { requestId }, ex);
+            throw;
+        }
     }
 
     // ── UpdateStatusAsync ────────────────────────────────────────
@@ -230,8 +261,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         using var con = new OracleConnection(_connStr);
         await con.OpenAsync(ct);
         using var tran = con.BeginTransaction();
+        var keyParams = new { requestId, fromStatus, toStatus };
         try
         {
+            var updSw = Stopwatch.StartNew();
             using (var cmd = new OracleCommand(updateSql, con))
             {
                 cmd.Transaction = tran;
@@ -239,8 +272,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 cmd.Parameters.Add(":toStatus", OracleDbType.Varchar2).Value = toStatus;
                 cmd.Parameters.Add(":actionBy", OracleDbType.Varchar2).Value = actionBy;
                 cmd.Parameters.Add(":rid",      OracleDbType.Int64).Value    = requestId;
-                await cmd.ExecuteNonQueryAsync(ct);
+                var rows = await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "UPDATE BUDGET_REQUEST.STATUS", keyParams, rows, updSw.Elapsed);
             }
+            var histSw = Stopwatch.StartNew();
             using (var cmd = new OracleCommand(historySql, con))
             {
                 cmd.Transaction = tran;
@@ -251,7 +286,8 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 cmd.Parameters.Add(":actionBy",   OracleDbType.Varchar2).Value = actionBy;
                 cmd.Parameters.Add(":remark",     OracleDbType.Varchar2).Value =
                     string.IsNullOrEmpty(remark) ? (object)DBNull.Value : remark;
-                await cmd.ExecuteNonQueryAsync(ct);
+                var rows = await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "INSERT REQ_HISTORY", keyParams, rows, histSw.Elapsed);
             }
             tran.Commit();
         }
@@ -261,11 +297,13 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             // Parse the actual constraint name from the Oracle message so the caller
             // sees the real constraint identifier — not whatever name we last debugged.
             tran.Rollback();
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "UpdateStatusAsync transaction", keyParams, ox);
             throw DbConstraintException.FromOracleException(ox);
         }
-        catch
+        catch (Exception ex)
         {
             tran.Rollback();
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "UpdateStatusAsync transaction", keyParams, ex);
             throw;
         }
     }
@@ -288,8 +326,20 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         await con.OpenAsync(ct);
         using var cmd = new OracleCommand(sql, con) { BindByName = true };
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-        var result = await cmd.ExecuteScalarAsync(ct);
-        return result is null || result == DBNull.Value ? null : ((string)result).Trim();
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var result = await cmd.ExecuteScalarAsync(ct);
+            var found  = result is not (null or DBNull);
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT REQ_HISTORY.FROM_STATUS (previous)", new { requestId }, found ? 1 : 0, sw.Elapsed);
+            return found ? ((string)result!).Trim() : null;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT REQ_HISTORY.FROM_STATUS (previous)", new { requestId }, ex);
+            throw;
+        }
     }
 
     // ── RejectAndRevertAsync ─────────────────────────────────────
@@ -321,8 +371,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         using var con = new OracleConnection(_connStr);
         await con.OpenAsync(ct);
         using var tran = con.BeginTransaction();
+        var keyParams = new { requestId, fromStatus, revertToStatus, rejectedStatus };
         try
         {
+            var updSw = Stopwatch.StartNew();
             using (var cmd = new OracleCommand(updateSql, con))
             {
                 cmd.Transaction = tran;
@@ -330,8 +382,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 cmd.Parameters.Add(":revertTo", OracleDbType.Varchar2).Value = revertToStatus;
                 cmd.Parameters.Add(":actionBy", OracleDbType.Varchar2).Value = actionBy;
                 cmd.Parameters.Add(":rid",      OracleDbType.Int64).Value    = requestId;
-                await cmd.ExecuteNonQueryAsync(ct);
+                var rows = await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "UPDATE BUDGET_REQUEST.STATUS (reject-revert)", keyParams, rows, updSw.Elapsed);
             }
+            var histSw = Stopwatch.StartNew();
             using (var cmd = new OracleCommand(historySql, con))
             {
                 cmd.Transaction = tran;
@@ -342,18 +396,21 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 cmd.Parameters.Add(":actionBy",   OracleDbType.Varchar2).Value = actionBy;
                 cmd.Parameters.Add(":remark",     OracleDbType.Varchar2).Value =
                     string.IsNullOrEmpty(remark) ? (object)DBNull.Value : remark;
-                await cmd.ExecuteNonQueryAsync(ct);
+                var rows = await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "INSERT REQ_HISTORY (reject-revert)", keyParams, rows, histSw.Elapsed);
             }
             tran.Commit();
         }
         catch (OracleException ox) when (ox.Number == 2290)
         {
             tran.Rollback();
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "RejectAndRevertAsync transaction", keyParams, ox);
             throw DbConstraintException.FromOracleException(ox);
         }
-        catch
+        catch (Exception ex)
         {
             tran.Rollback();
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "RejectAndRevertAsync transaction", keyParams, ex);
             throw;
         }
     }
@@ -375,16 +432,26 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             FROM   BUDGET_SMARTREP_DEPT_MAP_DTL
             WHERE  MAP_ID = :mapId";
 
-        using (var con = new OracleConnection(_connStr))
         {
-            await con.OpenAsync(ct);
-            using var cmd = new OracleCommand(deptSql, con);
-            cmd.BindByName = true;
-            cmd.Parameters.Add(":mapId", OracleDbType.Int64).Value = mapId;
-            using var rdr = await cmd.ExecuteReaderAsync(ct);
-            while (await rdr.ReadAsync(ct))
-                if (!rdr.IsDBNull(0))
-                    deptCodes.Add(rdr.GetString(0));
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using var con = new OracleConnection(_connStr);
+                await con.OpenAsync(ct);
+                using var cmd = new OracleCommand(deptSql, con);
+                cmd.BindByName = true;
+                cmd.Parameters.Add(":mapId", OracleDbType.Int64).Value = mapId;
+                using var rdr = await cmd.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                    if (!rdr.IsDBNull(0))
+                        deptCodes.Add(rdr.GetString(0));
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE", new { mapId }, deptCodes.Count, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE", new { mapId }, ex);
+                throw;
+            }
         }
 
         if (deptCodes.Count == 0)
@@ -407,8 +474,11 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             GROUP BY ACCOUNT_CODE, PERIOD_MONTH, FORECAST_TYPE";
 
         var result = new List<RollForwardRowDto>();
-        using (var con = new OracleConnection(_connStr))
+        var keyParams = new { mapId, projectCode, fiscalYear, deptCodeCount = deptCodes.Count };
+        var fSw = Stopwatch.StartNew();
+        try
         {
+            using var con = new OracleConnection(_connStr);
             await con.OpenAsync(ct);
             using var cmd = new OracleCommand(forecastSql, con);
             cmd.BindByName = true;
@@ -433,6 +503,12 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
 
                 result.Add(new RollForwardRowDto(accountCode, periodMonth, forecastType, amount));
             }
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT FORECASTDETAIL (roll-forward)", keyParams, result.Count, fSw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT FORECASTDETAIL (roll-forward)", keyParams, ex);
+            throw;
         }
 
         return result;
@@ -451,27 +527,39 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
     {
         // ── Step 1: SELCET_MAX_SEQ ───────────────────────────────
         long fileId, fileSeq;
-        using (var con = new OracleConnection(_connStr))
         {
-            await con.OpenAsync(ct);
-            using var cmd = new OracleCommand(
-                "PKG_BUDGET_SMARTREP_MANAGE.SELCET_MAX_SEQ", con)
+            var sw = Stopwatch.StartNew();
+            try
             {
-                CommandType = System.Data.CommandType.StoredProcedure,
-                BindByName  = true,
-            };
-            cmd.Parameters.Add("p_type_code", OracleDbType.Varchar2).Value = "FORECAST";
-            var pId  = new OracleParameter("p_id",  OracleDbType.Decimal)
-                       { Direction = System.Data.ParameterDirection.Output };
-            var pSeq = new OracleParameter("p_seq", OracleDbType.Decimal)
-                       { Direction = System.Data.ParameterDirection.Output };
-            cmd.Parameters.Add(pId);
-            cmd.Parameters.Add(pSeq);
-            await cmd.ExecuteNonQueryAsync(ct);
-            fileId  = Convert.ToInt64(
-                ((Oracle.ManagedDataAccess.Types.OracleDecimal)pId.Value).Value);
-            fileSeq = Convert.ToInt64(
-                ((Oracle.ManagedDataAccess.Types.OracleDecimal)pSeq.Value).Value);
+                using var con = new OracleConnection(_connStr);
+                await con.OpenAsync(ct);
+                using var cmd = new OracleCommand(
+                    "PKG_BUDGET_SMARTREP_MANAGE.SELCET_MAX_SEQ", con)
+                {
+                    CommandType = System.Data.CommandType.StoredProcedure,
+                    BindByName  = true,
+                };
+                cmd.Parameters.Add("p_type_code", OracleDbType.Varchar2).Value = "FORECAST";
+                var pId  = new OracleParameter("p_id",  OracleDbType.Decimal)
+                           { Direction = System.Data.ParameterDirection.Output };
+                var pSeq = new OracleParameter("p_seq", OracleDbType.Decimal)
+                           { Direction = System.Data.ParameterDirection.Output };
+                cmd.Parameters.Add(pId);
+                cmd.Parameters.Add(pSeq);
+                await cmd.ExecuteNonQueryAsync(ct);
+                fileId  = Convert.ToInt64(
+                    ((Oracle.ManagedDataAccess.Types.OracleDecimal)pId.Value).Value);
+                fileSeq = Convert.ToInt64(
+                    ((Oracle.ManagedDataAccess.Types.OracleDecimal)pSeq.Value).Value);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "PKG_BUDGET_SMARTREP_MANAGE.SELCET_MAX_SEQ",
+                    new { requestId, typeCode = "FORECAST" }, 1, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OracleBudgetDetailRepository), "PKG_BUDGET_SMARTREP_MANAGE.SELCET_MAX_SEQ",
+                    new { requestId, typeCode = "FORECAST" }, ex);
+                throw;
+            }
         }
 
         // ── Step 2: archive previous FILE_INFO rows ──────────────
@@ -482,14 +570,24 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             WHERE  FILE_NAME LIKE :pattern
               AND  CURRENT_FLAG = 1";
 
-        using (var con = new OracleConnection(_connStr))
         {
-            await con.OpenAsync(ct);
-            using var cmd = new OracleCommand(archiveSql, con);
-            cmd.BindByName = true;
-            cmd.Parameters.Add(":pattern", OracleDbType.Varchar2).Value =
-                $"WEBAPP-REQ-{requestId}-%";
-            await cmd.ExecuteNonQueryAsync(ct);
+            var sw = Stopwatch.StartNew();
+            var pattern = $"WEBAPP-REQ-{requestId}-%";
+            try
+            {
+                using var con = new OracleConnection(_connStr);
+                await con.OpenAsync(ct);
+                using var cmd = new OracleCommand(archiveSql, con);
+                cmd.BindByName = true;
+                cmd.Parameters.Add(":pattern", OracleDbType.Varchar2).Value = pattern;
+                var rows = await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "UPDATE FILE_INFO (archive)", new { requestId, pattern }, rows, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OracleBudgetDetailRepository), "UPDATE FILE_INFO (archive)", new { requestId, pattern }, ex);
+                throw;
+            }
         }
 
         // ── Step 3: read meta + INSERT new FILE_INFO ─────────────
@@ -510,56 +608,80 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                  SYSDATE, 1,
                  SYSDATE, SYSDATE)";
 
-        using (var con = new OracleConnection(_connStr))
         {
-            await con.OpenAsync(ct);
-
-            int     rowCount  = 0;
-            decimal sumAmount = 0m;
-            using (var cmd = new OracleCommand(metaSql, con))
+            var metaSw  = Stopwatch.StartNew();
+            var fileName = $"WEBAPP-REQ-{requestId}-V{fileId}";
+            try
             {
-                cmd.BindByName = true;
-                cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-                using var rdr = await cmd.ExecuteReaderAsync(ct);
-                if (await rdr.ReadAsync(ct))
+                using var con = new OracleConnection(_connStr);
+                await con.OpenAsync(ct);
+
+                int     rowCount  = 0;
+                decimal sumAmount = 0m;
+                using (var cmd = new OracleCommand(metaSql, con))
                 {
-                    rowCount  = rdr.IsDBNull(0) ? 0  : rdr.GetInt32(0);
-                    sumAmount = rdr.IsDBNull(1) ? 0m : rdr.GetDecimal(1);
+                    cmd.BindByName = true;
+                    cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+                    using var rdr = await cmd.ExecuteReaderAsync(ct);
+                    if (await rdr.ReadAsync(ct))
+                    {
+                        rowCount  = rdr.IsDBNull(0) ? 0  : rdr.GetInt32(0);
+                        sumAmount = rdr.IsDBNull(1) ? 0m : rdr.GetDecimal(1);
+                    }
+                }
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT REQUEST_DETAIL (meta)", new { requestId }, rowCount, metaSw.Elapsed);
+
+                var insSw = Stopwatch.StartNew();
+                using (var cmd = new OracleCommand(fileInfoSql, con))
+                {
+                    cmd.BindByName = true;
+                    cmd.Parameters.Add(":fileSeq",   OracleDbType.Int64).Value    = fileSeq;
+                    cmd.Parameters.Add(":fileId",    OracleDbType.Int64).Value    = fileId;
+                    cmd.Parameters.Add(":fileName",  OracleDbType.Varchar2).Value = fileName;
+                    cmd.Parameters.Add(":countData", OracleDbType.Int32).Value    = rowCount;
+                    cmd.Parameters.Add(":sumAmount", OracleDbType.Decimal).Value  = sumAmount;
+                    var insRows = await cmd.ExecuteNonQueryAsync(ct);
+                    _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "INSERT FILE_INFO", new { requestId, fileId, fileSeq, fileName }, insRows, insSw.Elapsed);
                 }
             }
-
-            var fileName = $"WEBAPP-REQ-{requestId}-V{fileId}";
-            using (var cmd = new OracleCommand(fileInfoSql, con))
+            catch (Exception ex)
             {
-                cmd.BindByName = true;
-                cmd.Parameters.Add(":fileSeq",   OracleDbType.Int64).Value    = fileSeq;
-                cmd.Parameters.Add(":fileId",    OracleDbType.Int64).Value    = fileId;
-                cmd.Parameters.Add(":fileName",  OracleDbType.Varchar2).Value = fileName;
-                cmd.Parameters.Add(":countData", OracleDbType.Int32).Value    = rowCount;
-                cmd.Parameters.Add(":sumAmount", OracleDbType.Decimal).Value  = sumAmount;
-                await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbError(nameof(OracleBudgetDetailRepository), "INSERT FILE_INFO", new { requestId, fileId, fileSeq, fileName }, ex);
+                throw;
             }
         }
 
         // ── Step 4: SP_CONFIRM_BUDGET_REQUEST ────────────────────
         int rowsMerged;
-        using (var con = new OracleConnection(_connStr))
         {
-            await con.OpenAsync(ct);
-            using var cmd = new OracleCommand(
-                "PKG_BUDGET_SMARTREP_MANAGE.SP_CONFIRM_BUDGET_REQUEST", con)
+            var sw = Stopwatch.StartNew();
+            try
             {
-                CommandType = System.Data.CommandType.StoredProcedure,
-                BindByName  = true,
-            };
-            cmd.Parameters.Add("p_request_id", OracleDbType.Int64).Value = requestId;
-            cmd.Parameters.Add("p_file_id",    OracleDbType.Int64).Value = fileId;
-            var pRows = new OracleParameter("p_rows_merged", OracleDbType.Decimal)
-                        { Direction = System.Data.ParameterDirection.Output };
-            cmd.Parameters.Add(pRows);
-            await cmd.ExecuteNonQueryAsync(ct);
-            rowsMerged = Convert.ToInt32(
-                ((Oracle.ManagedDataAccess.Types.OracleDecimal)pRows.Value).Value);
+                using var con = new OracleConnection(_connStr);
+                await con.OpenAsync(ct);
+                using var cmd = new OracleCommand(
+                    "PKG_BUDGET_SMARTREP_MANAGE.SP_CONFIRM_BUDGET_REQUEST", con)
+                {
+                    CommandType = System.Data.CommandType.StoredProcedure,
+                    BindByName  = true,
+                };
+                cmd.Parameters.Add("p_request_id", OracleDbType.Int64).Value = requestId;
+                cmd.Parameters.Add("p_file_id",    OracleDbType.Int64).Value = fileId;
+                var pRows = new OracleParameter("p_rows_merged", OracleDbType.Decimal)
+                            { Direction = System.Data.ParameterDirection.Output };
+                cmd.Parameters.Add(pRows);
+                await cmd.ExecuteNonQueryAsync(ct);
+                rowsMerged = Convert.ToInt32(
+                    ((Oracle.ManagedDataAccess.Types.OracleDecimal)pRows.Value).Value);
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "PKG_BUDGET_SMARTREP_MANAGE.SP_CONFIRM_BUDGET_REQUEST",
+                    new { requestId, fileId }, rowsMerged, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OracleBudgetDetailRepository), "PKG_BUDGET_SMARTREP_MANAGE.SP_CONFIRM_BUDGET_REQUEST",
+                    new { requestId, fileId }, ex);
+                throw;
+            }
         }
 
         if (rowsMerged < 0)
@@ -612,26 +734,43 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         using var cmd = new OracleCommand(sql, con);
         cmd.BindByName = true;
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        if (!await rdr.ReadAsync(ct)) return null;
 
-        return new HeaderRow(
-            RequestId:      rdr.GetInt64(0),
-            MapId:          rdr.GetInt64(1),
-            DeptName:       rdr.IsDBNull(2) ? "" : rdr.GetString(2),
-            FiscalYear:     rdr.GetInt32(3),
-            BudgetType:     rdr.GetString(4),
-            ProjectCode:    rdr.IsDBNull(5) ? null : rdr.GetString(5),
-            Status:         rdr.GetString(6),
-            Notes:          rdr.IsDBNull(7) ? null : rdr.GetString(7),
-            TotalBudget:    rdr.IsDBNull(8) ? 0m  : rdr.GetDecimal(8),
-            TotalForecast:  rdr.IsDBNull(9) ? 0m  : rdr.GetDecimal(9),
-            CreatedBy:      rdr.GetString(10),
-            CreatedAt:      rdr.GetDateTime(11),
-            RevisionCount:  rdr.GetInt32(12),
-            LastModifiedBy: rdr.IsDBNull(13) ? null : rdr.GetString(13),
-            LastModifiedAt: rdr.IsDBNull(14) ? null : rdr.GetDateTime(14),
-            RequestCode:    rdr.IsDBNull(15) ? null : rdr.GetString(15));
+        var sw = Stopwatch.StartNew();
+        HeaderRow? header;
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            if (!await rdr.ReadAsync(ct))
+            {
+                _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT BUDGET_REQUEST (detail header)", new { requestId }, 0, sw.Elapsed);
+                return null;
+            }
+
+            header = new HeaderRow(
+                RequestId:      rdr.GetInt64(0),
+                MapId:          rdr.GetInt64(1),
+                DeptName:       rdr.IsDBNull(2) ? "" : rdr.GetString(2),
+                FiscalYear:     rdr.GetInt32(3),
+                BudgetType:     rdr.GetString(4),
+                ProjectCode:    rdr.IsDBNull(5) ? null : rdr.GetString(5),
+                Status:         rdr.GetString(6),
+                Notes:          rdr.IsDBNull(7) ? null : rdr.GetString(7),
+                TotalBudget:    rdr.IsDBNull(8) ? 0m  : rdr.GetDecimal(8),
+                TotalForecast:  rdr.IsDBNull(9) ? 0m  : rdr.GetDecimal(9),
+                CreatedBy:      rdr.GetString(10),
+                CreatedAt:      rdr.GetDateTime(11),
+                RevisionCount:  rdr.GetInt32(12),
+                LastModifiedBy: rdr.IsDBNull(13) ? null : rdr.GetString(13),
+                LastModifiedAt: rdr.IsDBNull(14) ? null : rdr.GetDateTime(14),
+                RequestCode:    rdr.IsDBNull(15) ? null : rdr.GetString(15));
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT BUDGET_REQUEST (detail header)", new { requestId }, 1, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT BUDGET_REQUEST (detail header)", new { requestId }, ex);
+            throw;
+        }
+        return header;
     }
 
     private sealed record LineRow(
@@ -657,17 +796,28 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         using var cmd = new OracleCommand(sql, con);
         cmd.BindByName = true;
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
+
+        var sw = Stopwatch.StartNew();
         var list = new List<LineRow>();
-        while (await rdr.ReadAsync(ct))
-            list.Add(new LineRow(
-                rdr.GetString(0),
-                rdr.GetInt32(1),
-                rdr.GetInt32(2),
-                rdr.IsDBNull(3) ? 0m : rdr.GetDecimal(3),
-                rdr.IsDBNull(4) ? null : rdr.GetString(4),
-                rdr.IsDBNull(5) ? null : rdr.GetString(5),
-                rdr.IsDBNull(6) ? 1    : Convert.ToInt32(rdr.GetDecimal(6))));
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+                list.Add(new LineRow(
+                    rdr.GetString(0),
+                    rdr.GetInt32(1),
+                    rdr.GetInt32(2),
+                    rdr.IsDBNull(3) ? 0m : rdr.GetDecimal(3),
+                    rdr.IsDBNull(4) ? null : rdr.GetString(4),
+                    rdr.IsDBNull(5) ? null : rdr.GetString(5),
+                    rdr.IsDBNull(6) ? 1    : Convert.ToInt32(rdr.GetDecimal(6))));
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT REQUEST_DETAIL (detail lines)", new { requestId }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT REQUEST_DETAIL (detail lines)", new { requestId }, ex);
+            throw;
+        }
         return list;
     }
 
@@ -689,8 +839,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
 
         // Step 1 — Read all rows, keeping raw CREATED_BY for AD lookup
         var rawRows = new List<RawCommentRow>();
-        using (var con = new OracleConnection(_connStr))
+        var sw = Stopwatch.StartNew();
+        try
         {
+            using var con = new OracleConnection(_connStr);
             await con.OpenAsync(ct);
             using var cmd = new OracleCommand(sql, con);
             cmd.BindByName = true;
@@ -712,6 +864,12 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                     rdr.IsDBNull(1) ? "" : rdr.GetString(1),
                     rdr.IsDBNull(5) ? null : rdr.GetString(5)));
             }
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT REQ_COMMENT", new { requestId }, rawRows.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT REQ_COMMENT", new { requestId }, ex);
+            throw;
         }
 
         // Step 2 — Batch-resolve unique authors' departments (at most 1 AD call per unique author)
@@ -820,49 +978,59 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         using var cmd = new OracleCommand(sql, con);
         cmd.BindByName = true;
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
 
+        var sw = Stopwatch.StartNew();
         var list = new List<BudgetActivityVm>();
-        while (await rdr.ReadAsync(ct))
+        try
         {
-            var fromStatus = rdr.IsDBNull(0) ? null : rdr.GetString(0);
-            var toStatus   = rdr.IsDBNull(1) ? ""   : rdr.GetString(1);
-            var actionBy   = rdr.IsDBNull(2) ? ""   : rdr.GetString(2);
-            var actionAt   = rdr.GetDateTime(3);
-            var remark     = rdr.IsDBNull(4) ? null : rdr.GetString(4);
-
-            var dotClass = toStatus switch
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
             {
-                "Confirmed"   => "dot-green",
-                "Approved"    => "dot-green",
-                "Pending"     => "dot-blue",
-                "WaitApprove" => "dot-blue",
-                "Fail"        => "dot-red",
-                "Rejected"    => "dot-red",    // legacy DB value
-                "Cancelled"   => "dot-red",
-                "Revise"      => "dot-orange",
-                "Editing"     => "dot-orange",
-                _             => "dot-gray",
-            };
+                var fromStatus = rdr.IsDBNull(0) ? null : rdr.GetString(0);
+                var toStatus   = rdr.IsDBNull(1) ? ""   : rdr.GetString(1);
+                var actionBy   = rdr.IsDBNull(2) ? ""   : rdr.GetString(2);
+                var actionAt   = rdr.GetDateTime(3);
+                var remark     = rdr.IsDBNull(4) ? null : rdr.GetString(4);
 
-            var title = fromStatus is null
-                ? "สร้างคำของบประมาณ"
-                : $"{StatusLabel(fromStatus)} → {StatusLabel(toStatus)}";
-            // Meta contains only author + optional plain-text remark
-            var meta    = StripDomain(actionBy);
-            var changes = ParseDiffRemark(remark, accountNames);
-            // Append plain-text remark to meta only when it's not a JSON diff
-            if (!string.IsNullOrEmpty(remark) && changes is null)
-                meta += $" — {remark}";
+                var dotClass = toStatus switch
+                {
+                    "Confirmed"   => "dot-green",
+                    "Approved"    => "dot-green",
+                    "Pending"     => "dot-blue",
+                    "WaitApprove" => "dot-blue",
+                    "Fail"        => "dot-red",
+                    "Rejected"    => "dot-red",    // legacy DB value
+                    "Cancelled"   => "dot-red",
+                    "Revise"      => "dot-orange",
+                    "Editing"     => "dot-orange",
+                    _             => "dot-gray",
+                };
 
-            var actionAtDisplay = actionAt.ToString("dd/MM/yyyy HH:mm");
+                var title = fromStatus is null
+                    ? "สร้างคำของบประมาณ"
+                    : $"{StatusLabel(fromStatus)} → {StatusLabel(toStatus)}";
+                // Meta contains only author + optional plain-text remark
+                var meta    = StripDomain(actionBy);
+                var changes = ParseDiffRemark(remark, accountNames);
+                // Append plain-text remark to meta only when it's not a JSON diff
+                if (!string.IsNullOrEmpty(remark) && changes is null)
+                    meta += $" — {remark}";
 
-            list.Add(new BudgetActivityVm(
-                dotClass,
-                title,
-                meta,
-                ActionAtDisplay: actionAtDisplay,
-                Changes: changes));
+                var actionAtDisplay = actionAt.ToString("dd/MM/yyyy HH:mm");
+
+                list.Add(new BudgetActivityVm(
+                    dotClass,
+                    title,
+                    meta,
+                    ActionAtDisplay: actionAtDisplay,
+                    Changes: changes));
+            }
+            _appLogger.DbCall(nameof(OracleBudgetDetailRepository), "SELECT REQ_HISTORY (detail activities)", new { requestId }, list.Count, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OracleBudgetDetailRepository), "SELECT REQ_HISTORY (detail activities)", new { requestId }, ex);
+            throw;
         }
         return list;
     }

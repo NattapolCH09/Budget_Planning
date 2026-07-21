@@ -18,8 +18,9 @@ public sealed class ConsolBauRequestReportRepository
     public ConsolBauRequestReportRepository(
         IConfiguration                            configuration,
         ILogger<ConsolBauRequestReportRepository> logger,
-        IConsolExcelGenerator                     excel)
-        : base(configuration, logger)
+        IConsolExcelGenerator                     excel,
+        IAppLogger                                appLogger)
+        : base(configuration, logger, appLogger)
     {
         _excel = excel;
     }

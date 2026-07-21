@@ -1,4 +1,6 @@
 using System.Data;
+using System.Diagnostics;
+using Budget.Tips.Application.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Oracle.ManagedDataAccess.Client;
@@ -34,8 +36,8 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
     /// <summary>Brain (สมองกล / IT contract) account — its snapshot rows feed the Contract sheet.</summary>
     protected const string BrainAccountCode = "60207001";
 
-    protected ConsolRequestReportRepositoryBase(IConfiguration configuration, ILogger logger)
-        : base(configuration, logger) { }
+    protected ConsolRequestReportRepositoryBase(IConfiguration configuration, ILogger logger, IAppLogger appLogger)
+        : base(configuration, logger, appLogger) { }
 
     // ── Snapshot loader ──────────────────────────────────────────────────────
     // Returns ALL rows of the LATEST approved request per (MAP_ID, PROJECT_CODE) for the FY.
@@ -77,11 +79,21 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         foreach (var (key, value) in binds)
             cmd.Parameters.Add(new OracleParameter(key, value ?? DBNull.Value));
 
-        conn.Open();
-        using var reader = cmd.ExecuteReader();
-        var dt = new DataTable();
-        dt.Load(reader);
-        return dt;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            conn.Open();
+            using var reader = cmd.ExecuteReader();
+            var dt = new DataTable();
+            dt.Load(reader);
+            _appLogger.DbCall(GetType().Name, "SELECT (snapshot)", binds, dt.Rows.Count, sw.Elapsed);
+            return dt;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(GetType().Name, "SELECT (snapshot)", binds, ex);
+            throw;
+        }
     }
 
     // ── Master lookup dictionaries (from the proc-fetched DataTables) ──────────

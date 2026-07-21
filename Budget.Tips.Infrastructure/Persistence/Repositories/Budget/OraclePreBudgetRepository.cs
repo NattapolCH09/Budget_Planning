@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Domain.Entities.Budget;
 using Budget.Tips.Domain.ValueObjects.Budget;
@@ -24,14 +25,17 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
 {
     private readonly string                                _connStr;
     private readonly ILogger<OraclePreBudgetRepository>    _logger;
+    private readonly IAppLogger                            _appLogger;
 
     public OraclePreBudgetRepository(
         IConfiguration                     cfg,
-        ILogger<OraclePreBudgetRepository> logger)
+        ILogger<OraclePreBudgetRepository> logger,
+        IAppLogger                         appLogger)
     {
         _connStr = cfg["ConnectionStrings:Oracle"]
             ?? throw new InvalidOperationException("Connection string 'Oracle' is not configured.");
         _logger  = logger;
+        _appLogger = appLogger;
     }
 
     // ── GetByIdAsync ─────────────────────────────────────────────
@@ -50,9 +54,24 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         using var cmd = new OracleCommand(sql, con) { BindByName = true };
         cmd.Parameters.Add(":id", OracleDbType.Int64).Value = preBudgetId;
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        if (!await rdr.ReadAsync(ct)) return null;
-        return MapRow(rdr);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            if (!await rdr.ReadAsync(ct))
+            {
+                _appLogger.DbCall(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (by id)", new { preBudgetId }, 0, sw.Elapsed);
+                return null;
+            }
+            var entry = MapRow(rdr);
+            _appLogger.DbCall(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (by id)", new { preBudgetId }, 1, sw.Elapsed);
+            return entry;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (by id)", new { preBudgetId }, ex);
+            throw;
+        }
     }
 
     // ── GetByRequestIdAsync ──────────────────────────────────────
@@ -74,11 +93,21 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         using var cmd = new OracleCommand(sql, con) { BindByName = true };
         cmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
 
-        using var rdr = await cmd.ExecuteReaderAsync(ct);
-        var list = new List<PreBudgetEntry>();
-        while (await rdr.ReadAsync(ct))
-            list.Add(MapRow(rdr));
-        return list;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var rdr = await cmd.ExecuteReaderAsync(ct);
+            var list = new List<PreBudgetEntry>();
+            while (await rdr.ReadAsync(ct))
+                list.Add(MapRow(rdr));
+            _appLogger.DbCall(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (by request)", new { requestId }, list.Count, sw.Elapsed);
+            return list;
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (by request)", new { requestId }, ex);
+            throw;
+        }
     }
 
     // ── AddAsync ─────────────────────────────────────────────────
@@ -118,39 +147,71 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
 
         // Step A — resolve DepartmentCode from BUDGET_REQUEST
         string resolvedDept;
-        using (var deptCmd = new OracleCommand(deptSql, con) { BindByName = true })
         {
-            deptCmd.Parameters.Add(":rid", OracleDbType.Int64).Value = entry.BudgetRequestId;
-            var raw = await deptCmd.ExecuteScalarAsync(ct);
-            resolvedDept = raw is string s && !string.IsNullOrWhiteSpace(s)
-                ? s
-                : throw new InvalidOperationException(
-                    $"Cannot add Pre Budget — BUDGET_REQUEST {entry.BudgetRequestId} not found.");
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using var deptCmd = new OracleCommand(deptSql, con) { BindByName = true };
+                deptCmd.Parameters.Add(":rid", OracleDbType.Int64).Value = entry.BudgetRequestId;
+                var raw = await deptCmd.ExecuteScalarAsync(ct);
+                _appLogger.DbCall(nameof(OraclePreBudgetRepository), "SELECT BUDGET_REQUEST.DEPARTMENT_CODE",
+                    new { entry.BudgetRequestId }, raw is null ? 0 : 1, sw.Elapsed);
+                resolvedDept = raw is string s && !string.IsNullOrWhiteSpace(s)
+                    ? s
+                    : throw new InvalidOperationException(
+                        $"Cannot add Pre Budget — BUDGET_REQUEST {entry.BudgetRequestId} not found.");
+            }
+            catch (Exception ex) when (ex is not InvalidOperationException)
+            {
+                _appLogger.DbError(nameof(OraclePreBudgetRepository), "SELECT BUDGET_REQUEST.DEPARTMENT_CODE", new { entry.BudgetRequestId }, ex);
+                throw;
+            }
         }
 
         long newId;
-        using (var idCmd = new OracleCommand(nextIdSql, con))
         {
-            var raw = await idCmd.ExecuteScalarAsync(ct);
-            newId = Convert.ToInt64(raw);
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using var idCmd = new OracleCommand(nextIdSql, con);
+                var raw = await idCmd.ExecuteScalarAsync(ct);
+                newId = Convert.ToInt64(raw);
+                _appLogger.DbCall(nameof(OraclePreBudgetRepository), "SELECT MAX(PRE_BUDGET_ID)+1", null, 1, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OraclePreBudgetRepository), "SELECT MAX(PRE_BUDGET_ID)+1", null, ex);
+                throw;
+            }
         }
 
-        using (var cmd = new OracleCommand(insertSql, con) { BindByName = true })
         {
-            cmd.Parameters.Add(":id",        OracleDbType.Int64).Value     = newId;
-            cmd.Parameters.Add(":rid",       OracleDbType.Int64).Value     = entry.BudgetRequestId;
-            cmd.Parameters.Add(":dept",      OracleDbType.Varchar2).Value  = resolvedDept;
-            cmd.Parameters.Add(":acc",       OracleDbType.Varchar2).Value  = entry.AccountCode;
-            cmd.Parameters.Add(":name",      OracleDbType.Varchar2).Value  = entry.AssetName;
-            cmd.Parameters.Add(":startDt",   OracleDbType.Date).Value      = entry.StartDate;
-            cmd.Parameters.Add(":dur",       OracleDbType.Int32).Value     = entry.DurationYears;
-            cmd.Parameters.Add(":endDt",     OracleDbType.Date).Value      = entry.EndDate;
-            cmd.Parameters.Add(":year",      OracleDbType.Int32).Value     = entry.PeriodYear;
-            cmd.Parameters.Add(":month",     OracleDbType.Int32).Value     = entry.PeriodMonth;
-            cmd.Parameters.Add(":amount",    OracleDbType.Decimal).Value   = entry.Amount;
-            cmd.Parameters.Add(":status",    OracleDbType.Varchar2).Value  = entry.Status.ToDbString();
-            cmd.Parameters.Add(":createdBy", OracleDbType.Varchar2).Value  = actionBy;
-            await cmd.ExecuteNonQueryAsync(ct);
+            var sw = Stopwatch.StartNew();
+            var keyParams = new { id = newId, entry.BudgetRequestId, entry.AccountCode };
+            try
+            {
+                using var cmd = new OracleCommand(insertSql, con) { BindByName = true };
+                cmd.Parameters.Add(":id",        OracleDbType.Int64).Value     = newId;
+                cmd.Parameters.Add(":rid",       OracleDbType.Int64).Value     = entry.BudgetRequestId;
+                cmd.Parameters.Add(":dept",      OracleDbType.Varchar2).Value  = resolvedDept;
+                cmd.Parameters.Add(":acc",       OracleDbType.Varchar2).Value  = entry.AccountCode;
+                cmd.Parameters.Add(":name",      OracleDbType.Varchar2).Value  = entry.AssetName;
+                cmd.Parameters.Add(":startDt",   OracleDbType.Date).Value      = entry.StartDate;
+                cmd.Parameters.Add(":dur",       OracleDbType.Int32).Value     = entry.DurationYears;
+                cmd.Parameters.Add(":endDt",     OracleDbType.Date).Value      = entry.EndDate;
+                cmd.Parameters.Add(":year",      OracleDbType.Int32).Value     = entry.PeriodYear;
+                cmd.Parameters.Add(":month",     OracleDbType.Int32).Value     = entry.PeriodMonth;
+                cmd.Parameters.Add(":amount",    OracleDbType.Decimal).Value   = entry.Amount;
+                cmd.Parameters.Add(":status",    OracleDbType.Varchar2).Value  = entry.Status.ToDbString();
+                cmd.Parameters.Add(":createdBy", OracleDbType.Varchar2).Value  = actionBy;
+                var rows = await cmd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OraclePreBudgetRepository), "INSERT PRE_BUDGET", keyParams, rows, sw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OraclePreBudgetRepository), "INSERT PRE_BUDGET", keyParams, ex);
+                throw;
+            }
         }
 
         _logger.LogInformation(
@@ -193,7 +254,19 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         cmd.Parameters.Add(":updatedBy", OracleDbType.Varchar2).Value = actionBy;
         cmd.Parameters.Add(":id",        OracleDbType.Int64).Value    = entry.PreBudgetId;
 
-        var rows = await cmd.ExecuteNonQueryAsync(ct);
+        var sw = Stopwatch.StartNew();
+        int rows;
+        try
+        {
+            rows = await cmd.ExecuteNonQueryAsync(ct);
+            _appLogger.DbCall(nameof(OraclePreBudgetRepository), "UPDATE PRE_BUDGET", new { entry.PreBudgetId }, rows, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OraclePreBudgetRepository), "UPDATE PRE_BUDGET", new { entry.PreBudgetId }, ex);
+            throw;
+        }
+
         if (rows == 0)
             throw new InvalidOperationException(
                 $"Pre Budget {entry.PreBudgetId} not found or not editable " +
@@ -222,7 +295,19 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         cmd.Parameters.Add(":updatedBy", OracleDbType.Varchar2).Value = actionBy;
         cmd.Parameters.Add(":id",        OracleDbType.Int64).Value    = preBudgetId;
 
-        var rows = await cmd.ExecuteNonQueryAsync(ct);
+        var sw = Stopwatch.StartNew();
+        int rows;
+        try
+        {
+            rows = await cmd.ExecuteNonQueryAsync(ct);
+            _appLogger.DbCall(nameof(OraclePreBudgetRepository), "UPDATE PRE_BUDGET (soft delete)", new { preBudgetId }, rows, sw.Elapsed);
+        }
+        catch (Exception ex)
+        {
+            _appLogger.DbError(nameof(OraclePreBudgetRepository), "UPDATE PRE_BUDGET (soft delete)", new { preBudgetId }, ex);
+            throw;
+        }
+
         if (rows == 0)
             throw new InvalidOperationException(
                 $"Pre Budget {preBudgetId} not found or already finalised.");
@@ -276,18 +361,28 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         // Step 1 — fetch the staging rows up front (outside the transaction)
         // so the INSERT loop has a stable in-memory list to iterate over.
         var rows = new List<(string Dept, string Acc, int Year, int Month, decimal Amt)>();
-        using (var sel = new OracleCommand(selectSql, con) { BindByName = true })
         {
-            sel.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
-            using var rdr = await sel.ExecuteReaderAsync(ct);
-            while (await rdr.ReadAsync(ct))
+            var selSw = Stopwatch.StartNew();
+            try
             {
-                rows.Add((
-                    rdr.IsDBNull(1) ? "" : rdr.GetString(1),
-                    rdr.IsDBNull(2) ? "" : rdr.GetString(2),
-                    rdr.IsDBNull(3) ? 0  : rdr.GetInt32(3),
-                    rdr.IsDBNull(4) ? 0  : rdr.GetInt32(4),
-                    rdr.IsDBNull(5) ? 0m : rdr.GetDecimal(5)));
+                using var sel = new OracleCommand(selectSql, con) { BindByName = true };
+                sel.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+                using var rdr = await sel.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                {
+                    rows.Add((
+                        rdr.IsDBNull(1) ? "" : rdr.GetString(1),
+                        rdr.IsDBNull(2) ? "" : rdr.GetString(2),
+                        rdr.IsDBNull(3) ? 0  : rdr.GetInt32(3),
+                        rdr.IsDBNull(4) ? 0  : rdr.GetInt32(4),
+                        rdr.IsDBNull(5) ? 0m : rdr.GetDecimal(5)));
+                }
+                _appLogger.DbCall(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (promote candidates)", new { requestId }, rows.Count, selSw.Elapsed);
+            }
+            catch (Exception ex)
+            {
+                _appLogger.DbError(nameof(OraclePreBudgetRepository), "SELECT PRE_BUDGET (promote candidates)", new { requestId }, ex);
+                throw;
             }
         }
 
@@ -301,6 +396,7 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
 
         // Step 2 — atomic INSERT-many + UPDATE-status inside one transaction
         using var tran = con.BeginTransaction();
+        var tranSw = Stopwatch.StartNew();
         try
         {
             foreach (var r in rows)
@@ -314,13 +410,16 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
                 ins.Parameters.Add(":amount", OracleDbType.Decimal).Value  = r.Amt;
                 await ins.ExecuteNonQueryAsync(ct);
             }
+            _appLogger.DbCall(nameof(OraclePreBudgetRepository), "INSERT ASSETDETAIL (promote loop)", new { requestId, rowCount = rows.Count }, rows.Count, tranSw.Elapsed);
 
+            var updSw = Stopwatch.StartNew();
             using (var upd = new OracleCommand(updateStatusSql, con) { BindByName = true })
             {
                 upd.Transaction = tran;
                 upd.Parameters.Add(":updatedBy", OracleDbType.Varchar2).Value = actionBy;
                 upd.Parameters.Add(":rid",       OracleDbType.Int64).Value    = requestId;
-                await upd.ExecuteNonQueryAsync(ct);
+                var updRows = await upd.ExecuteNonQueryAsync(ct);
+                _appLogger.DbCall(nameof(OraclePreBudgetRepository), "UPDATE PRE_BUDGET (promote status)", new { requestId }, updRows, updSw.Elapsed);
             }
 
             tran.Commit();
@@ -329,9 +428,10 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
                 requestId, rows.Count);
             return rows.Count;
         }
-        catch
+        catch (Exception ex)
         {
             tran.Rollback();
+            _appLogger.DbError(nameof(OraclePreBudgetRepository), "PROMOTE ASSETDETAIL transaction", new { requestId, rowCount = rows.Count }, ex);
             throw;
         }
     }
