@@ -364,3 +364,7 @@ FodyWeavers.xsd
 # App log files (FileLoggerProvider / IIS stdout)
 logs/
 *.log
+
+# Legacy web app snapshot - keep out of the repo
+6. Web_App/
+6. Web_App.zip
