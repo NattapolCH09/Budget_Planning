@@ -3,11 +3,12 @@ namespace Budget.Tips.Application.ViewModels.Project;
 // ── List ─────────────────────────────────────────────────────────────────────
 
 /// <summary>One row on the Projects index table.</summary>
+/// <param name="DeptCount">Number of department assignments.</param>
 public sealed record ProjectListItemVm(
     string ProjectCode,
     string ProjectName,
     string BudgetType,
-    int    DeptCount      // number of department assignments
+    int    DeptCount
 );
 
 /// <summary>Full list for the Index page.</summary>

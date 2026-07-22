@@ -15,6 +15,12 @@ public sealed record GetBudgetProjectsQuery(
     int            PeriodYear)
     : IRequest<IReadOnlyList<BudgetProjectOption>>;
 
+/// <summary>
+/// Primary source is FORECASTDETAIL-activity-derived projects (GET_PROJECT_BY_YEAR_WEBAPP). For
+/// BudgetType.Project, master projects are also merged in — including freshly created, empty ones
+/// with no FORECASTDETAIL rows yet — so they remain selectable; deduped by ProjectCode
+/// (case-insensitive), with activity-derived rows kept first. The BAU path is unaffected.
+/// </summary>
 public sealed class GetBudgetProjectsHandler
     : IRequestHandler<GetBudgetProjectsQuery, IReadOnlyList<BudgetProjectOption>>
 {
@@ -32,7 +38,6 @@ public sealed class GetBudgetProjectsHandler
     public async Task<IReadOnlyList<BudgetProjectOption>> Handle(
         GetBudgetProjectsQuery request, CancellationToken ct)
     {
-        // Primary source: projects with FORECASTDETAIL activity (GET_PROJECT_BY_YEAR_WEBAPP).
         var projects = await _repo.GetByMapAndTypeAndYearAsync(
             request.MapId, request.BudgetType, request.PeriodYear, ct);
 
@@ -44,9 +49,6 @@ public sealed class GetBudgetProjectsHandler
             })
             .ToList();
 
-        // BAU path unchanged. For Project, also merge in master projects (including freshly
-        // created, empty ones that have no FORECASTDETAIL rows yet) so they are selectable.
-        // Dedupe by PROJECT_CODE (case-insensitive); keep the activity-derived rows first.
         if (request.BudgetType == BudgetTypeCode.Project)
         {
             var seen = new HashSet<string>(

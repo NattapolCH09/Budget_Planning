@@ -37,8 +37,10 @@ public sealed class DbConstraintException : InvalidOperationException
 
     // ── Static factory ───────────────────────────────────────────────────────
 
-    // Oracle message format: "ORA-02290: check constraint (SCHEMA.NAME) violated"
-    // The regex captures the first parenthesised group.
+    /// <summary>
+    /// Matches the first parenthesised group in an Oracle message like
+    /// "ORA-02290: check constraint (SCHEMA.NAME) violated" to extract the constraint name.
+    /// </summary>
     private static readonly Regex _ctNamePattern =
         new(@"\(([^)]+)\)", RegexOptions.Compiled);
 
@@ -47,14 +49,16 @@ public sealed class DbConstraintException : InvalidOperationException
     /// directly from <paramref name="oracleException"/>'s message text.
     /// Repositories should call this helper instead of constructing the exception manually.
     /// </summary>
+    /// <remarks>
+    /// The Oracle error number (e.g. 2290 from "ORA-02290: ...") is extracted on a best-effort
+    /// basis and falls back to 0 when the message does not match the expected pattern.
+    /// </remarks>
     public static DbConstraintException FromOracleException(Exception oracleException)
     {
         var msg   = oracleException.Message ?? string.Empty;
         var match = _ctNamePattern.Match(msg);
         var name  = match.Success ? match.Groups[1].Value : "(unknown)";
 
-        // Best-effort extraction of the Oracle error number from the message
-        // ("ORA-02290: ..." → 2290).  Falls back to 0 when unrecognised.
         var number = 0;
         var numMatch = Regex.Match(msg, @"ORA-(\d+)");
         if (numMatch.Success && int.TryParse(numMatch.Groups[1].Value, out var n))

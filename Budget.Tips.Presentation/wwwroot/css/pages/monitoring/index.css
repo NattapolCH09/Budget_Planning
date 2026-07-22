@@ -1,0 +1,197 @@
+/* ── Tabs ── */
+.mon-tabs { display:flex;gap:4px;padding:0 24px;border-top:1px solid #f1f5f9;
+            overflow-x:auto; }
+.mon-tab  { display:inline-flex;align-items:center;gap:6px;
+            padding:12px 16px;text-decoration:none;color:#64748b;
+            border-bottom:2px solid transparent;font-size:.88rem;
+            transition:color .1s,border-color .1s;white-space:nowrap; }
+.mon-tab:hover  { color:#1e3a8a; }
+.mon-tab.active { color:#1e3a8a;border-bottom-color:#1e3a8a;font-weight:600; }
+
+/* ── Card header ── */
+.bt-card-header { display:flex;align-items:center;justify-content:space-between;
+                  gap:12px;padding:20px 24px;border-bottom:1px solid #f1f5f9;
+                  flex-wrap:wrap; }
+.bt-card-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+.bt-page-title { margin:0;font-size:1.4rem;font-weight:700;color:#1e293b; }
+
+/* ── Filter grid (reuse Users index style) ── */
+.mon-filter-grid {
+    display:grid;
+    grid-template-columns:1fr 1.3fr 1fr 1fr;
+    gap:16px;
+    align-items:end;
+}
+@media (max-width: 900px) {
+    .mon-filter-grid { grid-template-columns:1fr 1fr; }
+}
+@media (max-width: 560px) {
+    .mon-filter-grid { grid-template-columns:1fr; }
+}
+.bt-field label { display:block;font-size:.82rem;font-weight:600;
+                  color:#374151;margin-bottom:4px; }
+.bt-input { width:100%;padding:8px 12px;border:1px solid #d1d5db;
+            border-radius:6px;font-size:.9rem;color:#1e293b;
+            background:#fff;outline:none;transition:border-color .15s; }
+.bt-input:focus { border-color:#1e3a8a; }
+.mon-filter-actions {
+    margin-top:16px;display:flex;justify-content:flex-end;
+    align-items:center;gap:8px;
+}
+.bt-link { color:#64748b;text-decoration:none;font-size:.88rem;border-radius:6px; }
+.bt-link:hover { color:#1e3a8a;text-decoration:underline; }
+
+/* ── Tables ── */
+#tblActivity th, #tblActivity td,
+#tblUploadExport th, #tblUploadExport td,
+#tblJobs th, #tblJobs td,
+#tblRecent th, #tblRecent td { padding:12px 16px;vertical-align:middle; }
+#tblActivity tbody tr, #tblUploadExport tbody tr,
+#tblJobs tbody tr, #tblRecent tbody tr {
+    border-top:1px solid #f1f5f9;transition:background .1s; }
+#tblActivity tbody tr:hover, #tblUploadExport tbody tr:hover,
+#tblJobs tbody tr:hover, #tblRecent tbody tr:hover { background:#f8fafc; }
+
+.user-id { font-family:ui-monospace,"SF Mono",monospace;font-size:.85em;
+           color:#1e293b;background:#f1f5f9;padding:2px 6px;border-radius:4px;
+           font-weight:600; }
+.mon-filename {
+    font-family:ui-monospace,"SF Mono",monospace;font-size:.8em;
+    color:#0f172a;background:#f8fafc;padding:2px 6px;border-radius:4px;
+    border:1px solid #e5e7eb;
+}
+
+/* ── Module pill ── */
+.mon-module-pill {
+    display:inline-block;background:#eef2ff;color:#3730a3;
+    padding:2px 8px;border-radius:4px;font-size:.75rem;font-weight:600;
+    font-family:ui-monospace,"SF Mono",monospace;
+}
+
+/* ── Action badges ── */
+.audit-badge { padding:2px 8px;border-radius:999px;font-size:.72rem;
+               font-weight:700;text-transform:uppercase; }
+.audit-badge--insert { background:#dcfce7;color:#166534; }
+.audit-badge--update { background:#dbeafe;color:#1e40af; }
+.audit-badge--delete { background:#fee2e2;color:#991b1b; }
+.audit-badge--other  { background:#f1f5f9;color:#475569; }
+
+/* ── Upload/Export kind pills ── */
+.mon-kind { display:inline-block;padding:2px 10px;border-radius:999px;
+            font-size:.75rem;font-weight:600; }
+.mon-kind-upload   { background:#dcfce7;color:#166534; }
+.mon-kind-archived { background:#f1f5f9;color:#475569; }
+.mon-kind-export   { background:#dbeafe;color:#1e40af; }
+.mon-kind-other    { background:#fef3c7;color:#92400e; }
+
+/* ── Health cards grid ── */
+.mon-health-grid {
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:12px;
+}
+@media (max-width: 900px) { .mon-health-grid { grid-template-columns:repeat(2,1fr); } }
+@media (max-width: 560px) { .mon-health-grid { grid-template-columns:1fr; } }
+
+.mon-health-card {
+    display:flex;gap:12px;padding:16px 18px;
+    border:1px solid #e5e7eb;border-radius:8px;background:#fff;
+    border-left-width:4px;
+}
+.mon-health-card.ok      { border-left-color:#16a34a;background:#f0fdf4; }
+.mon-health-card.down    { border-left-color:#dc2626;background:#fef2f2; }
+.mon-health-card.neutral { border-left-color:#64748b; }
+
+.mon-health-icon {
+    display:flex;align-items:flex-start;justify-content:center;
+    width:32px;font-size:1.4rem;color:#64748b;padding-top:2px;
+}
+.mon-health-card.ok   .mon-health-icon { color:#16a34a; }
+.mon-health-card.down .mon-health-icon { color:#dc2626; }
+.mon-health-body { flex:1;min-width:0; }
+.mon-health-label  { font-size:.82rem;color:#64748b;font-weight:600; }
+.mon-health-status { font-size:1.05rem;font-weight:700;color:#1e293b;margin-top:2px; }
+.mon-health-meta   { font-size:.78rem;color:#64748b;margin-top:4px; }
+.mon-health-detail { font-size:.78rem;color:#dc2626;margin-top:4px;
+                     font-family:ui-monospace,"SF Mono",monospace;
+                     word-break:break-all; }
+
+/* ── Jobs progress bar ── */
+.mon-progress { position:relative;width:100%;height:18px;
+                background:#f1f5f9;border-radius:9px;overflow:hidden; }
+.mon-progress-bar { height:100%;background:#1e3a8a;transition:width .3s; }
+.mon-progress-text { position:absolute;inset:0;display:flex;
+                     align-items:center;justify-content:center;
+                     font-size:.72rem;font-weight:600;color:#1e293b; }
+.job-failed .mon-progress-bar    { background:#dc2626; }
+.job-completed .mon-progress-bar { background:#16a34a; }
+
+/* ── Workflow status grid ── */
+.mon-status-grid {
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));
+    gap:12px;
+}
+.mon-status-card { padding:14px 16px;border-radius:8px;border:1px solid #e5e7eb;
+                   border-left-width:4px;background:#fff; }
+.mon-status-label { font-size:.82rem;font-weight:600;color:#64748b; }
+.mon-status-count { font-size:1.8rem;font-weight:800;color:#1e293b;margin-top:4px; }
+.mon-status-pill { display:inline-block;padding:3px 10px;border-radius:999px;
+                   font-size:.78rem;font-weight:600; }
+
+.wf-draft     { border-left-color:#94a3b8; background:#f8fafc; color:#475569; }
+.wf-pending   { border-left-color:#f59e0b; background:#fffbeb; color:#92400e; }
+.wf-approved  { border-left-color:#16a34a; background:#f0fdf4; color:#166534; }
+.wf-confirmed { border-left-color:#0ea5e9; background:#f0f9ff; color:#075985; }
+.wf-rejected  { border-left-color:#dc2626; background:#fef2f2; color:#991b1b; }
+.wf-revise    { border-left-color:#7c3aed; background:#faf5ff; color:#6b21a8; }
+.wf-editing   { border-left-color:#0891b2; background:#ecfeff; color:#155e75; }
+.wf-cancelled { border-left-color:#475569; background:#f1f5f9; color:#334155; }
+.wf-other     { border-left-color:#94a3b8; background:#f8fafc; color:#475569; }
+
+/* Pill variants use same colors but no border-left */
+.mon-status-pill.wf-draft     { background:#f1f5f9;color:#475569; }
+.mon-status-pill.wf-pending   { background:#fef3c7;color:#92400e; }
+.mon-status-pill.wf-approved  { background:#dcfce7;color:#166534; }
+.mon-status-pill.wf-confirmed { background:#e0f2fe;color:#075985; }
+.mon-status-pill.wf-rejected  { background:#fee2e2;color:#991b1b; }
+.mon-status-pill.wf-revise    { background:#ede9fe;color:#6b21a8; }
+.mon-status-pill.wf-editing   { background:#cffafe;color:#155e75; }
+.mon-status-pill.wf-cancelled { background:#e2e8f0;color:#334155; }
+.mon-status-pill.wf-other     { background:#f1f5f9;color:#475569; }
+
+/* ── Reuse from Users index ── */
+.badge-budget-bau { background:#ede9fe;color:#6d28d9;padding:2px 8px;
+                    border-radius:4px;font-size:.75rem;font-weight:600; }
+.badge-budget-project { background:#dbeafe;color:#1e40af;padding:2px 8px;
+                        border-radius:4px;font-size:.75rem;font-weight:600; }
+.badge-count { display:inline-block;min-width:28px;padding:2px 8px;
+               background:#f1f5f9;color:#475569;border-radius:999px;
+               font-size:.8rem;font-weight:600;text-align:center; }
+.badge-status          { display:inline-flex;align-items:center;
+                         padding:2px 10px;border-radius:999px;
+                         font-size:.75rem;font-weight:600; }
+.badge-status-active   { background:#dcfce7;color:#166534; }
+.badge-status-inactive { background:#f1f5f9;color:#64748b; }
+
+/* ── Empty state ── */
+.mon-empty { text-align:center;color:#94a3b8;padding:40px 24px; }
+.mon-empty i { font-size:2rem;margin-bottom:8px;display:block; }
+.mon-empty div { font-size:.95rem; }
+
+/* ── Pager (reuse Users index pager) ── */
+.bt-table-footer { display:flex;align-items:center;justify-content:space-between;
+                   gap:12px;padding:12px 24px;border-top:1px solid #f1f5f9;
+                   flex-wrap:wrap; }
+.bt-page-info { color:#64748b;font-size:.85rem; }
+.bt-pagination { display:flex;align-items:center;gap:4px;flex-wrap:wrap; }
+.bt-page-btn {
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:32px;height:32px;padding:0 8px;
+    border:1px solid #e5e7eb;background:#fff;color:#475569;
+    border-radius:6px;font-size:.85rem;text-decoration:none;
+    transition:background .1s,color .1s,border-color .1s;
+}
+.bt-page-btn:hover:not(.disabled):not(.active) { background:#f8fafc; }
+.bt-page-btn.active   { background:#1e3a8a;color:#fff;border-color:#1e3a8a; }
+.bt-page-btn.disabled { color:#cbd5e1;pointer-events:none;background:#f9fafb; }

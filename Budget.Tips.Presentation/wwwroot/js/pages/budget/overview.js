@@ -31,7 +31,7 @@ async function loadBudgetList(filters = {}) {
     });
 
     try {
-        const res  = await fetch(window.apiUrl(`api/budget/overview?${params}`));
+        const res  = await fetch(`${btApi.budget.overview()}?${params}`);
         const data = await res.json();
         const total      = data.total    || 0;
         const pageNum    = data.page     || state.page;
@@ -68,9 +68,11 @@ function renderPageInfo(total, page, pageSize) {
 // ================================
 // KPI SUMMARY CARDS
 // ================================
-// Counts reflect the dept/year/type/keyword-scoped set (status excluded) returned by the
-// API alongside the page, so the cards track the Department + Fiscal Year filters. They
-// remain clickable as status filters.
+/**
+ * Counts reflect the dept/year/type/keyword-scoped set (status excluded)
+ * returned by the API alongside the page, so the cards track the Department
+ * + Fiscal Year filters. They remain clickable as status filters.
+ */
 function renderSummary(summary) {
     const s = summary || {};
     const set = (cls, val) => {
@@ -90,7 +92,8 @@ function renderSummary(summary) {
     if (_edCount) _edCount.textContent = String(_ed);
     if (_edStrip) _edStrip.style.display = _ed > 0 ? "" : "none";
 
-    // ขอแก้ไข (Revise) — pill next to Editing, Reviewer/Admin only. The element itself is
+    // ขอแก้ไข (Revise) — pill next to Editing, all roles (Drafter's summary from the API is
+    // already dept-scoped, so they only ever see their own counts). The element itself is
     // absent from the DOM entirely for a Drafter (server-side role gate in Index.cshtml), so
     // these lookups are safely no-ops there — same pattern as the Editing pill above.
     const _rvStrip = document.getElementById("reviseStrip");
@@ -106,11 +109,14 @@ function renderSummary(summary) {
 // ================================
 // SEND / UPDATE TO ACCOUNT (Drafter bulk submit)
 // ================================
-// Label + visibility derive from the (dept+FY-scoped) KPI counts:
-//   draft > 0            → "Send to Account"   (sends all Draft → To Account)
-//   draft = 0, editing>0 → "Update to Account" (sends all Editing → To Account)
-//   draft = 0, editing=0 → hidden
-// When both exist the button stays "Send to Account"; after drafts go it relabels to Update.
+/**
+ * Label + visibility derive from the (dept+FY-scoped) KPI counts:
+ *   draft > 0            → "Send to Account"   (sends all Draft → To Account)
+ *   draft = 0, editing>0 → "Update to Account" (sends all Editing → To Account)
+ *   draft = 0, editing=0 → hidden
+ * When both exist the button stays "Send to Account"; after drafts go it
+ * relabels to Update.
+ */
 function updateSendToAccountButton(s) {
     const btn = document.getElementById("btnSendToAccount");
     if (!btn) return;                       // not a Drafter → button not rendered
@@ -155,7 +161,7 @@ async function onSendToAccount() {
         try {
             const p = new URLSearchParams({ year, status: "WAITING", page: 1, pageSize: 999 });
             if (state.filters.dept) p.set("departmentMapId", state.filters.dept);
-            const res  = await fetch(window.apiUrl(`api/budget/overview?${p}`));
+            const res  = await fetch(`${btApi.budget.overview()}?${p}`);
             const data = await res.json();
             waitingItems = data.items || [];
         } catch {
@@ -195,7 +201,7 @@ async function onSendToAccount() {
 
     btn.disabled = true;
     try {
-        const res = await fetch(window.apiUrl("api/budget/send-to-account"), {
+        const res = await fetch(btApi.budget.sendToAccount(), {
             method:  "POST",
             headers: { "Content-Type": "application/json" },
             body:    JSON.stringify({
@@ -274,6 +280,15 @@ function resetFilters() {
 // TABLE RENDER
 // ================================
 
+/**
+ * Waiting rows have no request yet → "สร้างงบประมาณ" deep-links to the Create
+ * wizard pre-scoped to this dept/FY/type/project. Created rows →
+ * "ตรวจสอบข้อมูล" (Detail). The create action only shows for departments the
+ * user may create for (matches the server-side Create restriction, via the
+ * window.BO_CREATE_SCOPE_MAPIDS bootstrap global): null scope = any dept
+ * (Admin); an array = own dept(s) only (Drafter/Reviewer) — so Reviewers
+ * can't create for other departments.
+ */
 function renderTable(items) {
     const tbody = document.getElementById("overviewTableBody");
     tbody.innerHTML = "";
@@ -291,21 +306,16 @@ function renderTable(items) {
     items.forEach(r => {
         const tr = document.createElement("tr");
 
-        // Waiting rows have no request yet → "สร้างงบประมาณ" deep-links to the Create wizard
-        // pre-scoped to this dept/FY/type/project. Created rows → "ตรวจสอบข้อมูล" (Detail).
-        // The create action only shows for departments the user may create for (matches the
-        // server-side Create restriction): null scope = any dept (Admin); an array = own
-        // dept(s) only (Drafter/Reviewer). Reviewers therefore can't create for other departments.
         const _scope    = window.BO_CREATE_SCOPE_MAPIDS;
         const canCreate = (_scope === null || _scope === undefined)
                        || _scope.map(String).includes(String(r.departmentMapId));
         const action = r.isWaiting
             ? (canCreate
-                ? `<a href="${window.apiUrl('Budget/Create' + buildCreateQuery(r))}" class="bo-action-btn bo-action-create">
+                ? `<a href="${btApi.pages.budgetCreate() + buildCreateQuery(r)}" class="bo-action-btn bo-action-create">
                        <span>สร้างงบประมาณ</span>
                    </a>`
                 : `<span style="color:#94a3b8;font-size:12px;">ยังไม่จัดทำ</span>`)
-            : `<a href="${window.apiUrl('Budget/Detail/' + (r.detailKey || ''))}" class="bo-action-btn bo-action-view">
+            : `<a href="${btApi.pages.budgetDetail(r.detailKey || '')}" class="bo-action-btn bo-action-view">
                    <span>ตรวจสอบข้อมูล</span>
                </a>`;
 
@@ -325,7 +335,7 @@ function renderTable(items) {
     });
 }
 
-// Build the Create deep-link query for a Waiting row (dept/FY/type/project prefill).
+/** Build the Create deep-link query for a Waiting row (dept/FY/type/project prefill). */
 function buildCreateQuery(r) {
     const p = new URLSearchParams();
     if (r.departmentMapId) p.set("mapId", r.departmentMapId);
@@ -342,11 +352,13 @@ function buildCreateQuery(r) {
 // STATUS STYLE
 // ================================
 
-// Single source of truth for status → display.
-// `group` mirrors BudgetStatusGroup on the server (5 buckets).
-// `raw`   is the underlying DB status — surfaced as the `title` tooltip so
-// power users can still hover to see the precise sub-status without
-// cluttering the cell.
+/**
+ * Single source of truth for status → display.
+ * `group` mirrors BudgetStatusGroup on the server (5 buckets).
+ * `raw` is the underlying DB status — surfaced as the `title` tooltip so
+ * power users can still hover to see the precise sub-status without
+ * cluttering the cell.
+ */
 const STATUS_META = {
     waiting:     { group: "waiting",  raw: "Waiting" },
     draft:       { group: "draft",    raw: "Draft" },
@@ -362,8 +374,10 @@ const STATUS_META = {
     cancelled:   { group: "rejected", raw: "Cancelled" }
 };
 
-// Same UPPERCASE labels the Status dropdown + KPI cards use, so the user
-// sees exactly ONE of these five strings everywhere on the page.
+/**
+ * Same UPPERCASE labels the Status dropdown + KPI cards use, so the user
+ * sees exactly ONE of these five strings everywhere on the page.
+ */
 const STATUS_GROUP_LABEL = {
     waiting:  "WAITING",
     draft:    "DRAFT",
@@ -488,9 +502,11 @@ document.getElementById("filterStatus").addEventListener("change", e => {
     applyFilters();
 });
 
-// ── KPI card / Editing pill → status filter ─────────────────────────────────
-// Clicking a summary card (or the Editing pill) sets the Status dropdown to its
-// data-status-group and re-fires the filter. The Total card has an empty group → clear.
+/**
+ * KPI card / Editing pill → status filter. Clicking a summary card (or the
+ * Editing pill) sets the Status dropdown to its data-status-group and
+ * re-fires the filter. The Total card has an empty group → clear.
+ */
 document.querySelectorAll(".bo-summary-card[data-status-group], .bo-editing-pill[data-status-group]").forEach(card => {
     card.style.cursor = "pointer";
     card.addEventListener("click", () => {
@@ -525,3 +541,37 @@ state.filters.year   = document.getElementById("filterYear")?.value   || "";
 state.filters.type   = document.getElementById("filterType")?.value   || "";
 state.filters.status = document.getElementById("filterStatus")?.value || "";
 applyFilters();
+
+// ================================
+// TEMPDATA TOAST NOTIFICATIONS
+// ================================
+// Bounced back from Edit (BudgetController.Edit / IEditLockService) or from
+// Detail/Edit for an out-of-scope department (BudgetController.CanAccessDept).
+// Bootstrap values (window.__budgetEditLockMsg / __budgetAccessMsg) are set
+// inline by Index.cshtml only when the corresponding TempData key is present.
+// Deferred to DOMContentLoaded because these bootstrap <script> blocks render
+// before the SweetAlert2 CDN <script> lower in the page.
+if (window.__budgetEditLockMsg) {
+    document.addEventListener('DOMContentLoaded', function () {
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'warning',
+            title: window.__budgetEditLockMsg,
+            showConfirmButton: false,
+            timer: 5000,
+        });
+    });
+}
+if (window.__budgetAccessMsg) {
+    document.addEventListener('DOMContentLoaded', function () {
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'warning',
+            title: window.__budgetAccessMsg,
+            showConfirmButton: false,
+            timer: 5000,
+        });
+    });
+}

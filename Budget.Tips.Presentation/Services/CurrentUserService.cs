@@ -26,10 +26,6 @@ public sealed class CurrentUserService : ICurrentUserService
             if (u != null) return u;
         }
 
-        // (เลือกได้) fallback เฉพาะ Dev
-        // if (_env.IsDevelopment())
-        //     return new TipUser { EmployeeId = "DEV.USER", EmployeeName = "Developer Mode", Position = "IT", Department = "Development" };
-
         return null;
     }
 

@@ -14,6 +14,7 @@ namespace Budget.Tips.Domain.ValueObjects.Budget;
 /// <list type="bullet">
 ///   <item><c>BudgetStatus.Fail</c> → <c>"Rejected"</c>  (C# uses "Fail"; Oracle uses "Rejected")</item>
 /// </list>
+/// <para><c>Editing</c> is the 9th value, added after the DBA expanded both constraints.</para>
 /// </summary>
 public static class BudgetRequestStatusOracle
 {
@@ -36,8 +37,8 @@ public static class BudgetRequestStatusOracle
         BudgetStatus.Draft      => "Draft",
         BudgetStatus.Pending    => "Pending",
         BudgetStatus.Revise     => "Revise",
-        BudgetStatus.Fail       => "Rejected",   // C# name "Fail" ≠ Oracle wire "Rejected"
-        BudgetStatus.Editing    => "Editing",    // added after DBA expanded both constraints (9th value)
+        BudgetStatus.Fail       => "Rejected",
+        BudgetStatus.Editing    => "Editing",
         BudgetStatus.Confirmed  => "Confirmed",
         BudgetStatus.Cancelled  => "Cancelled",
 
@@ -70,7 +71,7 @@ public static class BudgetRequestStatusOracle
         "Draft"       => BudgetStatus.Draft,
         "Pending"     => BudgetStatus.Pending,
         "Revise"      => BudgetStatus.Revise,
-        "Rejected"    => BudgetStatus.Fail,      // Oracle "Rejected" = C# Fail
+        "Rejected"    => BudgetStatus.Fail,
         "Editing"     => BudgetStatus.Editing,
         "Confirmed"   => BudgetStatus.Confirmed,
         "Cancelled"   => BudgetStatus.Cancelled,

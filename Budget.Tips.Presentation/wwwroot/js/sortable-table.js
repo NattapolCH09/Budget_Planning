@@ -1,6 +1,8 @@
-// Client-side sortable column headers for flat data tables.
-// Auto-initialises via event delegation — no per-table setup needed.
-// Opt-in: add class="sortable" to the <table>; exclude columns with class="no-sort".
+/**
+ * Client-side sortable column headers for flat data tables.
+ * Auto-initialises via event delegation — no per-table setup needed.
+ * Opt-in: add class="sortable" to the <table>; exclude columns with class="no-sort".
+ */
 (function () {
     'use strict';
 

@@ -1,4 +1,4 @@
-using Budget.Tips.Application.Commands.Budget;
+using Budget.Tips.Domain.DTOs;
 
 namespace Budget.Tips.Application.ViewModels.Budget;
 

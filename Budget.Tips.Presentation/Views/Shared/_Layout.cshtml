@@ -114,123 +114,15 @@
     </div>
 
 
+    <script src="~/js/api.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/sortable-table.js" asp-append-version="true"></script>
     <script src="~/lib/flatpickr/flatpickr.min.js" asp-append-version="true"></script>
     <script src="~/js/date-era.js" asp-append-version="true"></script>
 
-    @* ──────────────────────────────────────────────────────────────────────
-       Global dd/mm/yyyy date-picker init.
-       Chrome on Windows ignores <html lang> + per-input lang attributes for
-       <input type="date">; it always uses the OS regional setting. So
-       lang="en-GB" alone wasn't enough — every page still showed mm/dd/yyyy
-       on Thai-Windows machines.
-       Fix: flatpickr (already bundled in /lib/flatpickr/) replaces the
-       native picker on every <input type="date"> with:
-         - dateFormat: 'Y-m-d'   → underlying value stays ISO for JS / server
-         - altInput: true        → visible companion input
-         - altFormat: 'd/m/Y'    → user sees DD/MM/YYYY everywhere
-         - allowInput: true      → user can type the date as well as pick it
-       min / max attributes already on the input (e.g. 2027-01-01 →
-       2029-12-31 on brain/asset modals) are read automatically.
-       Inline onchange="…" handlers continue to fire because flatpickr
-       triggers a native 'change' event on the source input when the
-       value is updated. The original input keeps its ID so any
-       document.getElementById('brainAddStart').value still returns ISO.
-       ────────────────────────────────────────────────────────────────────── *@
-    <script>
-        // btInitDateInputs — converts every <input type="date"> inside `scope` to a
-        // flatpickr that DISPLAYS dd/mm/yyyy (altInput) while keeping ISO Y-m-d as value.
-        // Calling it on a scope that already contains initialised inputs is safe (el._flatpickr guard).
-        // wizard.js calls this after btRenderSubRows writes fresh modal inputs to the DOM.
-        window.btInitDateInputs = function (scope) {
-            if (typeof flatpickr === 'undefined') return;
-            var root = scope || document;
-            root.querySelectorAll('input[type="date"]').forEach(function (el) {
-                if (el._flatpickr) return;   // never double-init
-                flatpickr(el, {
-                    dateFormat: 'Y-m-d',
-                    altInput:   true,
-                    altFormat:  'd/m/Y',
-                    allowInput: true,
-                    onReady: function (_, __, fp) {
-                        if (!fp.altInput) return;
-
-                        // 1. Placeholder
-                        fp.altInput.placeholder = 'dd/mm/yyyy';
-
-                        // 2. Disabled source → disabled altInput (Forecast locked rows).
-                        if (fp.input.disabled) fp.altInput.disabled = true;
-
-                        // 3. Auto-slash as the user types — strip non-digits, rebuild dd/mm/yyyy.
-                        //    Paste fires the same 'input' event so it works identically to typing.
-                        //    Skip flatpickr's own programmatic writes (they don't fire 'input').
-                        fp.altInput.addEventListener('input', function (ev) {
-                            if (ev.inputType === undefined && !ev.isTrusted) return;
-                            const digits = (this.value || '').replace(/\D/g, '').slice(0, 8);
-                            let out = digits.slice(0, 2);
-                            if (digits.length >= 3) out += '/' + digits.slice(2, 4);
-                            if (digits.length >= 5) out += '/' + digits.slice(4, 8);
-                            if (out !== this.value) this.value = out;
-                        });
-                    },
-                });
-            });
-        };
-        document.addEventListener('DOMContentLoaded', function () { window.btInitDateInputs(document); });
-    </script>
-
-    @* ──────────────────────────────────────────────────────────────────────
-       Negative-value coloring — shared by detail.js and wizard.js so every
-       budget table (Detail summary/brain/asset, Create/Edit OPEX grid + brain
-       panel + asset panel) colors negative Budget/Actual/Forecast/Remaining
-       cells the same way. Display-only: toggles a CSS class, never touches
-       the underlying value. Re-run this after anything that repaints a
-       table's cell text (filtering, recalculating, expanding a row).
-       ────────────────────────────────────────────────────────────────────── *@
-    <script>
-        window.btColorizeNegatives = function (root) {
-            if (!root) return;
-            root.querySelectorAll('td, th, span').forEach(function (el) {
-                if (el.querySelector('input, select, table')) return;      // skip containers/editable
-                var txt = (el.textContent || '').trim();
-                var isNeg = /^-[\d,]+(\.\d+)?$/.test(txt);                  // whole text is a negative number
-                el.classList.toggle('bt-neg-val', isNeg);
-            });
-        };
-    </script>
-
-    @* ──────────────────────────────────────────────────────────────────────
-       Page loading overlay helpers — reference-counted so nested show/hide
-       pairs (DOMContentLoaded → fetch → cascading fetch) all close cleanly.
-       The overlay only goes away when the LAST hide fires (count back to 0).
-       Pages that never call these never see the overlay.
-       ────────────────────────────────────────────────────────────────────── *@
-    <script>
-        (function () {
-            let _count = 0;
-            const root = function () { return document.getElementById('btPageLoading'); };
-            const txt  = function () { return document.getElementById('btPageLoadingText'); };
-
-            window.btShowPageLoading = function (msg) {
-                _count++;
-                const el = root();
-                if (!el) return;
-                if (msg && txt()) txt().textContent = msg;
-                else if (txt() && _count === 1) txt().textContent = 'กำลังโหลดข้อมูล...';
-                el.classList.add('show');
-                el.setAttribute('aria-hidden', 'false');
-            };
-            window.btHidePageLoading = function () {
-                _count = Math.max(0, _count - 1);
-                if (_count > 0) return;
-                const el = root();
-                if (!el) return;
-                el.classList.remove('show');
-                el.setAttribute('aria-hidden', 'true');
-            };
-        })();
-    </script>
+    <script src="~/js/date-input-init.js" asp-append-version="true"></script>
+    <script src="~/js/negative-value-coloring.js" asp-append-version="true"></script>
+    <script src="~/js/page-loading-overlay.js" asp-append-version="true"></script>
 
     @* Page-specific scripts *@
     @await RenderSectionAsync("Scripts", required: false)

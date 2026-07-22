@@ -11,7 +11,8 @@ public sealed class BudgetOverviewRowVm
     public long     DepartmentMapId { get; init; }
     public string   DepartmentName  { get; init; } = "";
     public int      FiscalYear      { get; init; }
-    public string   Type            { get; init; } = "";   // "BAU" | "Project"
+    /// <summary>"BAU" | "Project".</summary>
+    public string   Type            { get; init; } = "";
     public string?  ProjectCode     { get; init; }
     public string?  ProjectName     { get; init; }
     public decimal? Total           { get; init; }

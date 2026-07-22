@@ -6,7 +6,7 @@ namespace Budget.Tips.Presentation.Controllers;
 
 public sealed class ErrorController : Controller
 {
-    // จัดการสถานะ 404/401/403/… ทั้งหมด
+    /// <summary>จัดการสถานะ 404/401/403/… ทั้งหมด</summary>
     [Route("Error/{code:int}")]
     public IActionResult HttpStatusCodeHandler(int code)
     {
@@ -18,11 +18,10 @@ public sealed class ErrorController : Controller
             QueryString = feat?.OriginalQueryString
         };
 
-        // เลือก view ตาม code (มี 404 เฉพาะ, อื่น ๆ ใช้ Generic)
         return View(code == 404 ? "404" : "Generic", vm);
     }
 
-    // เผื่อ exception handler ชี้มาที่นี่ (ถ้าต้องการ)
+    /// <summary>เผื่อ exception handler ชี้มาที่นี่ (ถ้าต้องการ)</summary>
     [Route("Error")]
     public IActionResult ExceptionHandler() => View("Generic",
         new StatusCodeViewModel { StatusCode = 500 });

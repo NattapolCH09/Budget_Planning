@@ -1,17 +1,17 @@
-/* ============================================================
-   wizard.js — Budget Planning Wizard JavaScript (UPDATED)
-   Notes:
-   - Group row (GROUP_TYPE): "ค่าใช้จ่าย", "ทรัพย์สินทั่วไป" = ไม่ย่อ/ขยาย
-   - Account row (ACCOUNT_CODE - ACCOUNT_NAME) = ย่อ/ขยาย 12 เดือน
-   - Month rows อยู่ "ตารางหลัก" (ไม่ใช้ตารางซ้อน) เพื่อให้คอลัมน์ตรงกับหัวตาราง
-   ============================================================ */
+/**
+ * wizard.js — Budget Planning Wizard client-side logic.
+ *
+ * Step 2 grid row hierarchy:
+ *   - Group row (GROUP_TYPE: "ค่าใช้จ่าย" / "ทรัพย์สินทั่วไป") — not collapsible.
+ *   - Account row (ACCOUNT_CODE - ACCOUNT_NAME) — collapsible, spans 12 months.
+ *   - Month rows render inside the main table (not a nested table) so columns
+ *     stay aligned with the header.
+ */
 
-/* Smart "back" navigation — uses the browser history if there is somewhere
-   to go back to, otherwise falls through to the Budget Overview list.
-   Wired to every wizard "ย้อนกลับ" button in Create.cshtml + Edit.cshtml so
-   users who accidentally clicked Create / Edit can return to wherever they
-   came from (which is /Budget for most paths, but might be /Dashboard if
-   they followed a dashboard tile, etc.). */
+/**
+ * Navigates back using browser history when available, otherwise falls
+ * back to the Budget Overview list (`/Budget`).
+ */
 window.btSmartBack = function () {
     if (window.history.length > 1) {
         window.history.back();
@@ -20,33 +20,30 @@ window.btSmartBack = function () {
     }
 };
 
-/* ──────────────────────────────────────────────────────────────────────
-   AUTOSAVE ENGINE — Phase 1 (debounced POST + indicator + Ctrl+S) +
-                     Phase 2 (localStorage backup as network-fail safety).
-   ──────────────────────────────────────────────────────────────────────
-   Trailing debounce: every input event resets a 3-second timer. The save
-   only fires when the user has been idle for 3 sec — so a 10-second burst
-   of typing produces ONE POST, not 10. Matches Google Docs / Notion UX.
-
-   States the indicator can show (cycled via btAutosaveUpdateIndicator):
-     pending  — user just edited; debounce armed              ⏳ รอบันทึก…
-     saving   — POST in flight                                💾 กำลังบันทึก…
-     saved    — POST succeeded; timestamp persists           ✓ บันทึกแล้ว HH:MM
-     failed   — POST errored or network down; show retry     ⚠️ บันทึกไม่สำเร็จ
-
-   Phase 2 fallback: every schedule call also stages the current payload
-   into localStorage under AUTOSAVE_LS_KEY. If the network is down when
-   the debounce fires, the backup survives the page reload — Phase 3 (not
-   in this commit) can recover from it on next page load. For now the
-   backup just gives a panic button: even if every POST fails, the
-   user's typing isn't lost.
-   ──────────────────────────────────────────────────────────────────── */
+/**
+ * Autosave engine: debounced POST + status indicator + Ctrl+S + a
+ * localStorage backup as a network-failure safety net.
+ *
+ * Trailing debounce: every input event resets a 3-second timer; the save
+ * only fires once the user has been idle for 3 sec, so a burst of typing
+ * produces one POST rather than one per keystroke.
+ *
+ * Indicator states (cycled via btAutosaveUpdateIndicator):
+ *   pending — edit just happened, debounce armed      ⏳ รอบันทึก…
+ *   saving  — POST in flight                          💾 กำลังบันทึก…
+ *   saved   — POST succeeded, timestamp persists       ✓ บันทึกแล้ว HH:MM
+ *   failed  — POST errored / network down, show retry ⚠️ บันทึกไม่สำเร็จ
+ *
+ * localStorage backup: every schedule call stages the current payload
+ * under AUTOSAVE_LS_KEY so typing survives a reload even if every POST
+ * attempt fails.
+ */
 
 const AUTOSAVE_DEBOUNCE_MS = 3000;
 const AUTOSAVE_LS_KEY      = 'btAutosaveBackup_v1';
 
-// Edit-lock heartbeat interval — must stay well under the server's 60s TTL
-// (IEditLockService) so a normal page session never lets the lock expire under it.
+// Must stay well under the server's 60s TTL (IEditLockService) so a normal
+// page session never lets the lock expire.
 const LOCK_HEARTBEAT_MS = 20000;
 
 let _autosaveTimer        = null;
@@ -54,25 +51,29 @@ let _autosaveInflight     = false;
 let _autosaveLastSavedAt  = null;     // Date — the last successful save's clock time
 let _autosaveSuspended    = false;    // disabled while explicit Save Draft is running
 
-/* Pick the right "in-progress" status for the current page.
-   - Create page: status starts as 'Draft' and stays 'Draft' for the entire
-     wizard session, even after the first autosave bootstraps a REQUEST_ID.
-   - Edit page: status is 'Editing' — entering the Edit page means the row
-     already exists in some submitted/revise/editing state, and we must not
-     let an autosave tick downgrade it back to 'Draft'.
-
-   Discriminator: Edit.cshtml injects a full payload (mapId + fiscalYear +
-   budgetType + …). Create-mode autosave bootstrap only sets requestId on
-   _editPayload, leaving mapId undefined. Presence of mapId on _editPayload
-   is therefore a reliable "started on Edit page" signal. */
+/**
+ * Status to send on the next autosave tick. Create-mode stays 'Draft' for
+ * the whole session even after the bootstrap save allocates a REQUEST_ID;
+ * Edit-mode is 'Editing' so autosave never downgrades a row that already
+ * exists in a submitted/revise/editing state back to 'Draft'.
+ *
+ * Discriminator: only Edit.cshtml injects `mapId` on `window._editPayload`
+ * (Create-mode's autosave bootstrap sets only `requestId`), so `mapId`
+ * presence reliably signals "started on the Edit page".
+ * @returns {'Draft'|'Editing'}
+ */
 function btDraftStatus() {
     return (window._editPayload && window._editPayload.mapId)
         ? 'Editing'
         : 'Draft';
 }
 
-// Shows a persistent banner when the server rejects a create with 409 Conflict
-// (duplicate request). Suspending autosave prevents endless retry loops.
+/**
+ * Displays a persistent banner when the server rejects a create with a 409
+ * Conflict (duplicate request). Caller is responsible for suspending
+ * autosave to avoid endless retry loops.
+ * @param {{message?: string, requestGuid?: string}} data
+ */
 function btShowDuplicateBanner(data) {
     var msg  = data.message || 'มีคำขอนี้อยู่แล้ว — กรุณาแก้ไขรายการเดิม';
     var guid = data.requestGuid;
@@ -90,7 +91,7 @@ function btShowDuplicateBanner(data) {
     }
     var safeMsg = String(msg).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     var editLink = guid
-        ? '<br><a href="' + window.apiUrl('Budget/Edit/' + encodeURIComponent(guid)) +
+        ? '<br><a href="' + btApi.pages.budgetEdit(guid) +
           '" style="color:#1d4ed8;font-weight:600;text-decoration:underline;' +
           'display:inline-block;margin-top:.5rem">แก้ไขรายการเดิม →</a>'
         : '';
@@ -101,12 +102,12 @@ function btShowDuplicateBanner(data) {
 }
 
 function btAutosaveSchedule() {
-    console.debug('[autosave] schedule fired'); // TEMP autosave debug
+    console.debug('[autosave] schedule fired');
     if (_autosaveSuspended) return;
     if (_autosaveTimer) clearTimeout(_autosaveTimer);
     btAutosaveUpdateIndicator('pending');
 
-    // Phase 2 backup — stage immediately so network failure doesn't lose typing.
+    // Stage the payload immediately so a network failure doesn't lose typing.
     try {
         const payload = (typeof collectWizardPayload === 'function')
             ? collectWizardPayload(btDraftStatus())
@@ -133,17 +134,20 @@ async function btAutosavePerform() {
     try { payload = collectWizardPayload(btDraftStatus()); }
     catch (e) { btAutosaveUpdateIndicator('failed'); return; }
 
-    // Need at least a department selection to save anything meaningful — the
-    // /api/budget/save endpoint rejects mapId=0 / null. Stay quiet (indicator
-    // resets to idle) instead of flashing "failed" while the user is still
-    // filling Step 1.
-    if (!payload.mapId) { console.warn('[autosave] BAIL empty mapId', payload); btAutosaveUpdateIndicator('idle'); return; } // TEMP autosave debug
+    // Background tick = data-only save: the server leaves STATUS untouched and
+    // writes no REQ_HISTORY row. Explicit Save Draft / Submit go through
+    // saveBudget() without this flag.
+    payload.isAutosave = true;
+
+    // /api/budget/save rejects mapId=0/null, so bail quietly (indicator resets
+    // to idle) instead of flashing "failed" while Step 1 is still incomplete.
+    if (!payload.mapId) { console.warn('[autosave] BAIL empty mapId', payload); btAutosaveUpdateIndicator('idle'); return; }
 
     _autosaveInflight = true;
     btAutosaveUpdateIndicator('saving');
 
     try {
-        const res = await fetch(window.apiUrl('api/budget/save'), {
+        const res = await fetch(btApi.budget.save(), {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify(payload),
@@ -159,10 +163,9 @@ async function btAutosavePerform() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
-        // Bootstrap-capture: Create mode's first save returns the freshly-
-        // allocated REQUEST_ID. Stash it on window._editPayload so every
-        // subsequent save sends it as an update instead of creating a new
-        // row. Edit mode already has it from the server-rendered model.
+        // Create mode's first save returns the freshly-allocated REQUEST_ID;
+        // stash it so every subsequent save updates instead of re-creating.
+        // Edit mode already has it from the server-rendered model.
         if (data.requestId) {
             if (!window._editPayload) window._editPayload = {};
             window._editPayload.requestId = data.requestId;
@@ -180,7 +183,7 @@ async function btAutosavePerform() {
 }
 
 function btAutosaveUpdateIndicator(state) {
-    console.debug('[autosave] indicator', state, 'root?', !!document.getElementById('btAutosaveIndicator')); // TEMP autosave debug
+    console.debug('[autosave] indicator', state, 'root?', !!document.getElementById('btAutosaveIndicator'));
     const root = document.getElementById('btAutosaveIndicator');
     if (!root) return;
     const icon  = root.querySelector('.bt-autosave-icon');
@@ -228,12 +231,14 @@ function btAutosaveUpdateIndicator(state) {
     }
 }
 
-/* Wire input listeners across Step 1 form + Step 2 grid + Brain/Asset
-   panels. Uses delegated input events on tbody elements so dynamically
-   built rows are covered without rebinding after initTable(). */
+/**
+ * Wires autosave input listeners across the Step 1 form and the Step 2
+ * grid/Brain/Asset panels. Uses delegated input events on the tbody
+ * elements so dynamically built rows are covered without rebinding after
+ * initTable().
+ */
 function btAutosaveSetupListeners() {
-    console.debug('[autosave] setup listeners'); // TEMP autosave debug
-    // Step 1 form fields — change event (selects, segmented buttons)
+    console.debug('[autosave] setup listeners');
     ['f-dept', 'f-fy', 'f-proj', 'f-project-code', 'f-notes'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -245,7 +250,6 @@ function btAutosaveSetupListeners() {
     document.querySelectorAll('.seg-btn').forEach(b =>
         b.addEventListener('click', () => setTimeout(btAutosaveSchedule, 50)));
 
-    // Step 2 main grid — delegated so injected rows are covered.
     ['tableBody', 'brainTableBody', 'assetTableBody'].forEach(id => {
         const tb = document.getElementById(id);
         if (!tb) return;
@@ -263,14 +267,16 @@ function btAutosaveSetupListeners() {
         });
     });
 
-    // Retry button on the failed indicator (no debounce — fire immediately).
+    // No debounce here — retry should act immediately.
     const retry = document.querySelector('#btAutosaveIndicator .bt-autosave-retry');
     if (retry) retry.addEventListener('click', () => btAutosavePerform());
 }
 
-/* Ctrl+S / Cmd+S — force-save immediately (bypasses the 3-sec debounce).
-   Only intercepts on pages that have the indicator; other pages keep
-   browser-default "Save Page" behaviour. */
+/**
+ * Ctrl+S / Cmd+S force-saves immediately, bypassing the 3-sec debounce.
+ * Only intercepts on pages that have the indicator; other pages keep the
+ * browser-default "Save Page" behaviour.
+ */
 document.addEventListener('keydown', function (e) {
     if (!(e.ctrlKey || e.metaKey)) return;
     if ((e.key || '').toLowerCase() !== 's') return;
@@ -279,20 +285,22 @@ document.addEventListener('keydown', function (e) {
     btAutosavePerform();
 });
 
-/* Guard explicit Save-as-Draft / Post Budget against autosave races.
-   When the user clicks the manual save button, we don't want a concurrent
-   debounced autosave firing the same payload twice — wrap `saveBudget`
-   so it suspends autosave for the duration. Defined as a post-load
-   monkey-patch so the original `saveBudget` is invoked. */
+/**
+ * Guards explicit Save-as-Draft / Post Budget against autosave races by
+ * wrapping `saveBudget` so it suspends autosave for the duration — a
+ * concurrent debounced autosave must not fire the same payload twice.
+ * Applied as a post-load monkey-patch so the original `saveBudget` is
+ * still invoked.
+ */
 (function wrapSaveBudgetForAutosaveSafety() {
     document.addEventListener('DOMContentLoaded', function () {
         const original = window.saveBudget;
         if (typeof original !== 'function') return;
-        window.saveBudget = async function (status) {
+        window.saveBudget = async function (...args) {
             _autosaveSuspended = true;
             if (_autosaveTimer) { clearTimeout(_autosaveTimer); _autosaveTimer = null; }
             try {
-                const result = await original.call(this, status);
+                const result = await original.apply(this, args);
                 // Treat explicit save as a successful autosave too — update timestamp.
                 _autosaveLastSavedAt = new Date();
                 btAutosaveUpdateIndicator('saved');
@@ -304,20 +312,21 @@ document.addEventListener('keydown', function (e) {
     });
 })();
 
-/* ──────────────────────────────────────────────────────────────────────
-   Expanded-row sticky observer registry — Phase 1 freeze panes.
-   Each entry: stickyRow → IntersectionObserver watching the row's
-   "zone end" (the last visible descendant; e.g. ธ.ค. for an item or
-   the last item-row for a group). When the zone-end's bottom edge
-   crosses above the sticky line, we add `.below-zone` to the sticky
-   row so its CSS sticky styles release; when it returns, we remove
-   the class so sticky resumes.
-
-   Public API:
-     window.btStickyAttach(row, getZoneEnd)  — start tracking
-     window.btStickyDetach(row)              — stop tracking + remove
-                                               .expanded + .below-zone
-   ────────────────────────────────────────────────────────────────────── */
+/**
+ * Expanded-row sticky (freeze-pane) observer registry.
+ *
+ * Each entry maps a sticky row to an IntersectionObserver watching that
+ * row's "zone end" (the last visible descendant — e.g. ธ.ค. for an item,
+ * or the last item-row for a group). When the zone-end's bottom edge
+ * crosses above the sticky line, `.below-zone` is added so the row's CSS
+ * sticky styles release; when it returns, the class is removed and sticky
+ * resumes.
+ *
+ * Public API:
+ *   window.btStickyAttach(row, getZoneEnd) — start tracking
+ *   window.btStickyDetach(row)             — stop tracking, remove
+ *                                             .expanded + .below-zone
+ */
 (function () {
     const observers = new WeakMap();   // row → IntersectionObserver
     const targets   = new WeakMap();   // row → currently-observed element
@@ -427,10 +436,6 @@ document.addEventListener('keydown', function (e) {
 })();
 
 // ── DATA ─────────────────────────────────────────────────────
-//const months = [
-//    'January', 'February', 'March', 'April', 'May', 'June',
-//    'July', 'August', 'September', 'October', 'November', 'December'
-//];
 
 // ── BRAIN CONTRACT TYPES (runtime-mutable UI state) ──────────
 let brainContractTypes = [
@@ -465,16 +470,17 @@ const ASSET_ACCOUNT_CODES = new Set([
 // ── PAGE DATA (injected by Razor via #budget-wizard data attributes) ──────────
 const _wizardWrap = document.getElementById('budget-wizard');
 const fiscalYear = _wizardWrap ? parseInt(_wizardWrap.dataset.fiscalYear) : 2569;
-// departments is {mapId: number, departmentName: string}[] — populated by Razor server-side;
-// kept here in case client-side code needs to look up a name by mapId.
+/** @type {{mapId: number, departmentName: string}[]} Populated by Razor; kept for client-side mapId → name lookups. */
 const departments = _wizardWrap ? JSON.parse(_wizardWrap.dataset.departments || '[]') : [];
 
 // ── FISCAL-YEAR HELPER ──────────────────────────────────────────────────────
-// Returns the currently-selected FY in Christian Era (ค.ศ.) as an integer.
-// Resolution order:
-//   1. Whatever the user picked in #f-fy
-//   2. Page-load value injected via #budget-wizard[data-fiscal-year]
-//   3. window.btConfig.defaultFiscalYear (server-side FiscalCalendarOptions)
+/**
+ * Currently-selected fiscal year in Christian Era (ค.ศ.), resolved in order:
+ *   1. Whatever the user picked in #f-fy
+ *   2. Page-load value injected via #budget-wizard[data-fiscal-year]
+ *   3. window.btConfig.defaultFiscalYear (server-side FiscalCalendarOptions)
+ * @returns {number}
+ */
 function currentFiscalYear() {
     const el = document.getElementById('f-fy');
     if (el && el.value) return parseInt(el.value, 10);
@@ -482,30 +488,25 @@ function currentFiscalYear() {
     return (window.btConfig && window.btConfig.defaultFiscalYear) || new Date().getFullYear();
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
-   getYearContext(fy)
-   Single source of truth for derived years in the wizard. Use this anywhere
-   you need a "current year" / "filing year" — never reach for
-   `new Date().getFullYear()` in budget context.
-
-   Rule (locked in — see prompt 2026-06):
-     - fiscalYear   = the year the budget is FOR (what user picks)
-     - filingYear   = year the request is FILED in (FY - 1) — this is the
-                      user's "ปีปัจจุบัน" / current calendar year reference.
-                      Use this when you want to label / show the year the
-                      user is sitting in right now (e.g. "Actuals for 2026").
-     - y1 / y2 / y3 = forecast targets beyond the FY itself (FY+1/+2/+3).
-
-   Example: user picks FY=2027 (the budget being created)
-     ctx.fiscalYear  = 2027   ← the budget year (highlighted in the grid)
-     ctx.filingYear  = 2026   ← "ปีปัจจุบัน" — show actuals/forecasts here
-     ctx.y1 / y2 / y3 = 2028 / 2029 / 2030
-
-   The Step-2 grid currently labels its CY column with `fiscalYear` because
-   that IS the budget year (the focal point of the wizard). The filingYear
-   is reserved for future read-only reference rows that surface FY-1 actuals
-   to compare against the proposed FY budget.
-   ────────────────────────────────────────────────────────────────────────── */
+/**
+ * Single source of truth for derived years in the wizard. Use this anywhere
+ * a "current year" / "filing year" is needed — never reach for
+ * `new Date().getFullYear()` in budget context.
+ *
+ *   - fiscalYear = the year the budget is FOR (what the user picks)
+ *   - filingYear = year the request is FILED in (FY − 1); the user's
+ *     "ปีปัจจุบัน" / current calendar year reference, e.g. "Actuals for 2026"
+ *   - y1 / y2 / y3 = forecast targets beyond the FY itself (FY+1/+2/+3)
+ *
+ * Example: FY=2027 → fiscalYear=2027 (budget year, highlighted in the grid),
+ * filingYear=2026 ("ปีปัจจุบัน"), y1/y2/y3 = 2028/2029/2030.
+ *
+ * The Step-2 grid labels its CY column with `fiscalYear` since that is the
+ * focal point of the wizard; `filingYear` is reserved for future read-only
+ * rows surfacing FY-1 actuals against the proposed FY budget.
+ * @param {number|string} fy
+ * @returns {{fiscalYear: number, filingYear: number, y1: number, y2: number, y3: number}}
+ */
 function getYearContext(fy) {
     const v = fy | 0;   // coerce string → int safely
     return Object.freeze({
@@ -542,10 +543,14 @@ function formatNumberInput(value) {
     });
 }
 
-// Zero-aware cell value: returns '' when the number is 0 or NaN so the input's
-// placeholder "0.00" shows through; negatives render (formatted, with sign) so
-// they aren't mistaken for missing data. Single source of truth for the main
-// grid + both panels (asset/brain).
+/**
+ * Zero-aware cell value: returns '' when the number is 0 or NaN so the
+ * input's placeholder "0.00" shows through; negatives render formatted
+ * (with sign) so they aren't mistaken for missing data. Single source of
+ * truth for the main grid and both panels (asset/brain).
+ * @param {number|string} v
+ * @returns {string}
+ */
 function cellValue(v) {
     const n = parseFloat(String(v ?? '').replace(/,/g, ''));
     return n ? formatNumberInput(String(n)) : '';
@@ -555,12 +560,14 @@ function unformatNumber(value) {
     return value.replace(/,/g, '');
 }
 
-// Live caret-preserving thousand-separator formatter — used by every
-// budget / forecast input cell so the user sees commas appear as they
-// type without the cursor jumping to the end. Strips non-numeric chars
-// (numbers + decimal point only), collapses extra decimal points, and
-// clamps the fractional part to 2 digits. Mirrors the formatAmount
-// function in preBudgetModal / assetEditModal.
+/**
+ * Live caret-preserving thousand-separator formatter so commas appear as
+ * the user types without the cursor jumping to the end. Strips non-numeric
+ * characters (digits + decimal point only), collapses extra decimal
+ * points, and clamps the fractional part to 2 digits. Mirrors the
+ * formatAmount function used by the preBudgetModal / assetEditModal.
+ * @param {HTMLInputElement} el
+ */
 function formatBudgetInputLive(el) {
     if (!el) return;
     const caret = el.selectionStart;
@@ -602,12 +609,11 @@ async function loadAccountMaster(mapId) {
     }
 
     const url = mapId
-        ? window.apiUrl('api/budget/accounts') + '?mapId=' + encodeURIComponent(mapId)
-        : window.apiUrl('api/budget/accounts');
+        ? btApi.budget.accounts() + '?mapId=' + encodeURIComponent(mapId)
+        : btApi.budget.accounts();
     const res = await fetch(url);
     const accounts = await res.json();
 
-    // rebuild editPolicy from API data
     window._editPolicy = Object.fromEntries(
         accounts.filter(a => a.editHint).map(a => [a.code, a.editHint])
     );
@@ -634,10 +640,14 @@ let brainEditState = {
 // ── BUILD VIEW MODEL ─────────────────────────────────────────
 
 
-// Seeds each account's current-year Budget/Actual/Forecast to 0 until populateMainGrid
-// overlays real data from GET_BUDGET_DETAIL_WEBAPP. Previously seeded synthetic values
-// (base = 50000 + idx*1750, …) that stayed on screen — identical across every project —
-// whenever the proc returned no main rows (populateMainGrid bails at !mainRows.length).
+/**
+ * Placeholder current-year Budget/Actual/Forecast for an account, held at
+ * zero until populateMainGrid overlays real data from
+ * GET_BUDGET_DETAIL_WEBAPP. Returns zero rather than a synthetic figure so
+ * nothing fake is visible if the proc returns no main rows.
+ * @param {number} idx
+ * @returns {{base: number, act: number, fore: number}}
+ */
 function _mockAmountsByIndex(idx) {
     return { base: 0, act: 0, fore: 0 };
 }
@@ -651,16 +661,6 @@ function buildGroupsFromAccountMaster(master) {
 
         const idx = a.ACCOUNT_INDEX ?? 0;
         const m = _mockAmountsByIndex(idx);
-
-        //map.get(groupName).push({
-        //    id: `acc_${a.ACCOUNT_CODE}`,
-        //    groupName,
-        //    code: a.ACCOUNT_CODE,
-        //    name: a.ACCOUNT_NAME,
-        //    base: m.base,
-        //    act: m.act,
-        //    fore: m.fore
-        //});
 
         map.get(groupName).push({
             id: `acc_${a.ACCOUNT_CODE}`,
@@ -678,13 +678,11 @@ function buildGroupsFromAccountMaster(master) {
 
     });
 
-    // จัดลำดับ group ตามที่ต้องการ
     const groupOrder = ["ทรัพย์สินทั่วไป", "ค่าใช้จ่าย"];
     const groups = Array.from(map.entries())
         .sort((a, b) => (groupOrder.indexOf(a[0]) + 99) - (groupOrder.indexOf(b[0]) + 99))
         .map(([groupName, accounts]) => ({
             groupName,
-            //accounts
             accounts: accounts.sort((a, b) =>
                 a.code.localeCompare(b.code, 'th', { numeric: true })
             )
@@ -701,7 +699,6 @@ function initTable() {
     tbody.innerHTML = '';
 
     groups.forEach(g => {
-        // ── Group row (ไม่ย่อ/ขยาย)
         const gr = document.createElement('tr');
         gr.className = 'group-row';
         gr.dataset.group = g.groupName;
@@ -712,26 +709,20 @@ function initTable() {
         `;
         tbody.appendChild(gr);
 
-        // ── Account row (ย่อ/ขยายได้)
         g.accounts.forEach(acc => {
             const tr = document.createElement('tr');
             tr.className = 'cat-row';
             tr.dataset.acc = acc.id;
 
-            // Depreciation lines (ค่าเสื่อมราคา…) are hidden on the main grid
-            // per user request — they stay in the data structure (groups[],
-            // accountsFlat[]) so saving / aggregation / inheritance all keep
-            // working, only the DOM rows are hidden via .bt-row-depreciation
-            // (see site.css). To re-enable: remove that CSS rule. To delete
-            // them outright: filter g.accounts upstream in
-            // buildGroupsFromAccountMaster — but the user explicitly said
-            // "ซ้อนไว้" (hide), not "ลบ" (delete).
+            // Depreciation lines (ค่าเสื่อมราคา…) stay in groups[]/accountsFlat[]
+            // so saving/aggregation/inheritance keep working; only the DOM rows
+            // are hidden, via .bt-row-depreciation (see site.css). To re-enable,
+            // remove that CSS rule; to delete them outright, filter g.accounts
+            // upstream in buildGroupsFromAccountMaster instead — hide, not delete.
             const isDepreciation = /ค่าเสื่อมราคา/.test(acc.name || '');
             if (isDepreciation) tr.classList.add('bt-row-depreciation');
 
-            // ✅ เก็บ "Budget ทั้งปี" ไว้ที่นี่
-            // NOTE: จาก mock เดิม acc.base คือ base ต่อเดือน
-            // ถ้าคุณต้องการ "งบทั้งปี" ให้คูณ 12
+            // acc.base is a per-month figure; annualize by multiplying by 12.
             const yearlyBudget = acc.base * 12;
             tr.dataset.yearbudget = String(yearlyBudget);
 
@@ -751,7 +742,6 @@ function initTable() {
             tr.addEventListener('click', () => toggleBreakdown(acc.id));
             tbody.appendChild(tr);
 
-            // ── Month rows (อยู่ตารางหลัก)
             months.forEach((month, mi) => {
 
                 const mr = document.createElement('tr');
@@ -769,12 +759,10 @@ function initTable() {
                 const isClosedPeriod = monthNo <= CLOSE_MONTH;
                 const isOpenPeriod = monthNo > CLOSE_MONTH;
 
-                // ค่า
                 const actualValue = isOpenPeriod ? 0 : acc.act;
                 const forecastValue = isClosedPeriod ? 0 : acc.fore;
 
-                // disable logic
-                const disableActual   = true;                         // Actual ห้ามกรอกทุกเดือน
+                const disableActual   = true;                         // Actual is always locked — never user-editable here.
                 const isPanelDriven   = acc.code === BRAIN_ACCOUNT_CODE || ASSET_ACCOUNT_CODES.has(acc.code);
                 const disableForecast = acc.locked || isClosedPeriod || isPanelDriven;
                 const disableY1Y2Y3   = isPanelDriven;
@@ -785,8 +773,8 @@ function initTable() {
                         : '';
 
 
-                // ✅ Budget รายเดือน: "ไม่แสดง" และ "ไม่เป็น 0"
-                // -> ใส่เป็น dash และไม่มี input field-budget
+                // Monthly Budget has no input field — Budget is annual-only,
+                // so the cell stays blank rather than showing/editing 0.
                 mr.innerHTML = `
                   <td class="td-sticky" style="width:280px;padding:6px 20px 6px 40px;position:relative">
                     <div class="v-line"></div>${month}
@@ -866,7 +854,6 @@ function formatAllBudgetInputs() {
         const raw = (inp.value || '').toString().replace(/,/g, '');
         if (raw === '') return;
 
-        // อนุญาตตัวเลข/ทศนิยมเท่านั้น ถ้าไม่ใช่ก็ข้าม
         if (!/^\d*\.?\d*$/.test(raw)) return;
 
         // Zero → clear the cell so the placeholder "0.00" shows through.
@@ -883,11 +870,6 @@ function formatAllBudgetInputs() {
 function _bindInputs() {
     document.querySelectorAll('.budget-inp').forEach(inp => {
 
-        // Live caret-preserving thousand-separator format. Strips
-        // non-numeric chars + collapses decimal points (formatBudgetInputLive
-        // handles all of that), so the user sees "1,234.56" form as they
-        // type. The caret jumps back to its correct spot via the
-        // setSelectionRange call in the helper.
         inp.addEventListener('input', e => {
             formatBudgetInputLive(e.target);
 
@@ -902,9 +884,6 @@ function _bindInputs() {
         });
 
         inp.addEventListener('blur', e => {
-            // On blur: if the value is empty / non-numeric / zero, clear
-            // the cell so the "0.00" placeholder surfaces. Otherwise
-            // re-format the canonical value to "1,234.00".
             const raw = e.target.value.replace(/,/g, '').trim();
             const num = parseFloat(raw);
             if (!raw || isNaN(num) || num <= 0) {
@@ -915,7 +894,6 @@ function _bindInputs() {
             recalc();
         });
 
-        // เวลากด Enter ไปช่องถัดไป
         inp.addEventListener('keydown', e => {
             if (e.key === 'Enter') {
                 e.preventDefault();
@@ -929,15 +907,30 @@ function _bindInputs() {
 }
 
 // ── BRAIN ANNUAL BUDGET HELPER ────────────────────────────────
-// Current-year (2026) budget contribution of a brain item. userAdded contracts are
-// forward-looking — their value is distributed into the 2027-2029 (Y1/Y2/Y3) columns,
-// so they contribute 0 to the 2026 Budget. Legacy (Oracle) items keep their
-// FORECAST_BUDGET, which IS the real current-year budget.
+/**
+ * Current-year budget contribution of a brain item. userAdded contracts
+ * are forward-looking — their value is distributed into the Y+1..Y+3
+ * columns, so they contribute 0 to the current-year Budget. Legacy
+ * (Oracle) items keep their FORECAST_BUDGET, which IS the real
+ * current-year budget.
+ * @param {{userAdded?: boolean, forecastBudget?: number}} item
+ * @returns {number}
+ */
 function brainCurrentYearBudget(item) {
     return (item && item.userAdded === true) ? 0 : (parseFloat(item?.forecastBudget ?? 0) || 0);
 }
 
 // ── BRAIN PER-ITEM RECALC ─────────────────────────────────────
+/**
+ * Recomputes one brain item's summary cells. Budget Y0 = the item's own
+ * FORECAST_BUDGET (0 for userAdded/forward contracts, whose value lives in
+ * Y1-Y3 instead); since the baseline is FILE_ID-filtered, FORECAST_BUDGET
+ * equals the real BUDGETDETAIL total, so per-item/group/total sums agree
+ * with each other and the main grid's brain row. Actual rolls up the same
+ * way from each item's monthly `.field-brain-actual` inputs.
+ * @param {string} itemId
+ * @param {string} [ctId]
+ */
 function recalcBrainItem(itemId, ctId) {
     let totF0 = 0, totActual = 0, totY1 = 0, totY2 = 0, totY3 = 0;
     document.querySelectorAll(`tr.month-row[data-parent="${itemId}"]`).forEach(row => {
@@ -948,13 +941,9 @@ function recalcBrainItem(itemId, ctId) {
         totY3  += parseFloat(unformatNumber(row.querySelector('.field-brain-y3')?.value    || '0')) || 0;
     });
 
-    // Budget Y0 = this contract's own FORECAST_BUDGET (0 for userAdded/forward contracts — their
-    // value lives in Y1-Y3 instead). Now that the baseline is FILE_ID-filtered, FORECAST_BUDGET
-    // equals the real BUDGETDETAIL total, so per-item/group/total sums agree with each other and
-    // with the main grid's brain row. Actual now rolls up the same way, from each item's monthly
-    // .field-brain-actual inputs.
-    // (Inline lookup, not the shared findBrainItem() — this file has a same-named duplicate
-    // declared later that returns {ct, item} instead of the item itself; safer not to touch it.)
+    // Inline lookup, not the shared findBrainItem() — this file has a same-named
+    // duplicate declared later that returns {ct, item} instead of the item itself;
+    // safer not to touch it.
     let item = null;
     for (const ct of brainContractTypes) {
         item = ct.items.find(i => i.id === itemId);
@@ -983,11 +972,15 @@ function recalcBrainItem(itemId, ctId) {
     hidePlaceholderBrainItems();
 }
 
-// Aggregates a contract type's items into its parent brain-group-row cells (brain-grp-* ids).
-// Mirrors recalcAssetGroupSubtotal. Budget Y0 = Σ each item's FORECAST_BUDGET (see
-// recalcBrainItem) — now that the baseline is FILE_ID-filtered this agrees with the per-item
-// and brain-TOTAL figures. Actual rolls up the same way, from each item's monthly
-// .field-brain-actual inputs.
+/**
+ * Aggregates a contract type's items into its parent brain-group-row cells
+ * (brain-grp-* ids). Mirrors recalcAssetGroupSubtotal. Budget Y0 = Σ each
+ * item's FORECAST_BUDGET (see recalcBrainItem) — agrees with the per-item
+ * and brain-TOTAL figures since the baseline is FILE_ID-filtered. Actual
+ * rolls up the same way, from each item's monthly `.field-brain-actual`
+ * inputs.
+ * @param {string} ctId
+ */
 function recalcBrainGroupSubtotal(ctId) {
     const ct = brainContractTypes.find(c => c.id === ctId);
     if (!ct) return;
@@ -1070,7 +1063,7 @@ function brainToggleGroup(ctId) {
     }
     if (chev) chev.textContent = isOpen ? '›' : '⌄';
 
-    // Phase 1 freeze panes — group-level (Layer 1) sticky for brain panel.
+    // Group-level (Layer 1) sticky for the brain panel.
     const groupRow = document.querySelector(`#brainTableBody tr.brain-group-row[data-group="${ctId}"]`);
     if (!groupRow) return;
     if (isOpen) {
@@ -1090,19 +1083,21 @@ function brainToggleGroup(ctId) {
     hidePlaceholderBrainItems();
 }
 
+/**
+ * Renders the brain panel. 8-column layout mirrors the asset panel / main
+ * grid: 1 sticky | CURRENT(4): Budget·Actual·Forecast·Remaining |
+ * REQUESTED(1) | PROJECTION(2). 3-level hierarchy (same as the asset
+ * panel): brain-group-row (contract type, aggregated data, click to toggle
+ * items) → cat-row (individual item, click to toggle months) → month-row
+ * (Jan..Dec, locked CURRENT months, editable rest). Subtotal rows are not
+ * rendered — aggregated data lives on the group row itself and the tfoot
+ * "Total Gross" covers the grand total. Items start collapsed.
+ */
 function initBrainTable() {
     const tbody = document.getElementById('brainTableBody');
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    // 8-column layout mirrors the asset panel / main grid:
-    //   1 sticky | CURRENT(4): Budget·Actual·Forecast·Remaining | REQUESTED(1) | PROJECTION(2)
-    // 3-level hierarchy (same as the asset panel):
-    //   brain-group-row (contract type, aggregated data, click to toggle items)
-    //     └─ cat-row     (individual item, click to toggle months)
-    //          └─ month-row (Jan..Dec, locked CURRENT months, editable rest)
-    // Subtotal rows removed — aggregated data lives on the group row itself and
-    // the tfoot "Total Gross" covers the grand total. Items start collapsed.
     brainContractTypes.forEach(ct => {
         const gr = document.createElement('tr');
         gr.className = 'cat-row brain-group-row';
@@ -1257,7 +1252,7 @@ function brainToggleBreakdown(itemId) {
 
     if (chev) chev.textContent = isOpen ? '›' : '⌄';
 
-    // Phase 1 freeze panes — item-level (Layer 2) sticky.
+    // Item-level (Layer 2) sticky.
     const catRow = document.querySelector(`#brainTableBody tr.cat-row[data-acc="${itemId}"]:not(.brain-group-row)`);
     if (!catRow) return;
     if (!isOpen) {
@@ -1310,8 +1305,8 @@ function toggleBreakdown(id) {
 
     if (chev) chev.classList.toggle('open', hidden);
 
-    // Phase 1 freeze panes — attach sticky when expanding, detach when
-    // collapsing. The zone-end is the LAST month-row of this account.
+    // Attach sticky when expanding, detach when collapsing — the zone-end
+    // is the LAST month-row of this account.
     const catRow = document.querySelector(`#tableBody tr.cat-row[data-acc="${id}"]`);
     if (!catRow) return;
     if (hidden) {
@@ -1331,7 +1326,6 @@ function recalc() {
     const groupSums = {};
 
     accountsFlat.forEach(acc => {
-        // ✅ yearlyBudget อ่านจาก dataset ของ cat-row
         const catRow = document.querySelector(`tr.cat-row[data-acc="${acc.id}"]`);
         const yearlyBudget = +(catRow?.dataset.yearbudget || 0);
 
@@ -1353,7 +1347,6 @@ function recalc() {
 
             runningUsed += (av + fv);
 
-            // ✅ Remaining รายเดือน = Budget ทั้งปี - (Actual+Forecast สะสม)
             const remMonth = yearlyBudget - runningUsed;
 
             const span = row.querySelector('.field-remaining');
@@ -1365,10 +1358,8 @@ function recalc() {
             }
         });
 
-        // ✅ Remaining subtotal/account summary
         const rem = yearlyBudget - (a + f);
 
-        // Group sums init
         if (!groupSums[acc.groupName]) {
             groupSums[acc.groupName] = { b: 0, a: 0, f: 0, r: 0, vy1: 0, vy2: 0, vy3: 0 };
         }
@@ -1380,7 +1371,6 @@ function recalc() {
         groupSums[acc.groupName].vy2 += v2;
         groupSums[acc.groupName].vy3 += v3;
 
-        // ✅ Account summary row
         setText(`cs-budget-${acc.id}`, fmt.format(yearlyBudget));
         setText(`cs-actual-${acc.id}`, fmt.format(a));
         setText(`cs-forecast-${acc.id}`, fmt.format(f));
@@ -1395,7 +1385,6 @@ function recalc() {
         totY1 += v1; totY2 += v2; totY3 += v3;
     });
 
-    // ✅ Group subtotal rows
     Object.keys(groupSums).forEach(gname => {
         const s = groupSums[gname];
         const gkey = toIdKey(gname);
@@ -1410,7 +1399,6 @@ function recalc() {
         setText(`gsub-Y3-${gkey}`, fmt.format(s.vy3));
     });
 
-    // ✅ Total footer (ถ้าคุณมี element id เหล่านี้)
     const totRem = totB - (totA + totF);
 
     setText('t-budget', fmt.format(totB));
@@ -1427,22 +1415,22 @@ function recalc() {
     setText('t-Y2', fmt.format(totY2));
     setText('t-Y3', fmt.format(totY3));
 
-    // Store for summary step
     window._totals = { totB, totA, totF, totRem, totY1, totY2, totY3 };
     btScheduleNegColor();
 }
 
-// Retired (Part 1): the brain budget banner + monthly KPI table were removed
-// from the panel markup. The brain → main-grid forecast sync now lives entirely
-// in syncBrainToMainGrid(); this stub stays so any stale caller is a safe no-op.
+// No-op: the brain budget banner + KPI table no longer exist in the panel
+// markup. Kept so any stale caller is a safe no-op — brain → main-grid sync
+// now lives entirely in syncBrainToMainGrid().
 function updateBrainBudgetBanner() { /* no-op — banner removed */ }
 
 
 // ── WIZARD DETAIL — real Oracle data for Step 2 ───────────────────────────────
 
 /**
- * Fetch /api/budget/wizard/detail and populate the main grid with real numbers.
- * Brain / Asset panels are wired in Phase 2C — skipped here intentionally.
+ * Fetches /api/budget/wizard/detail and populates the main grid with real
+ * numbers. Brain / Asset panels are populated separately and intentionally
+ * skipped here.
  */
 async function loadWizardDetail() {
     const mapId = document.getElementById('f-dept')?.value ?? '';
@@ -1451,7 +1439,7 @@ async function loadWizardDetail() {
 
     if (!mapId || !projCode) return;     // guard: nothing to load yet
 
-    const url = window.apiUrl(`api/budget/wizard/detail?mapId=${encodeURIComponent(mapId)}&projectCode=${encodeURIComponent(projCode)}&periodYear=${periodYear}`);
+    const url = `${btApi.budget.wizardDetail()}?mapId=${encodeURIComponent(mapId)}&projectCode=${encodeURIComponent(projCode)}&periodYear=${periodYear}`;
 
     const res = await fetch(url);
     if (!res.ok) {
@@ -1550,7 +1538,6 @@ function populateMainGrid(mainRows) {
         }
     });
 
-    // Re-aggregate totals and summary cells
     recalc();
 }
 
@@ -1573,10 +1560,10 @@ async function loadRollForward() {
 
     if (!mapId || mapId === '0') return;
 
-    const url = window.apiUrl(`api/budget/rollforward?mapId=${encodeURIComponent(mapId)}`
+    const url = `${btApi.budget.rollForward()}?mapId=${encodeURIComponent(mapId)}`
               + `&fy=${fy}`
               + `&budgetType=${encodeURIComponent(budgetType)}`
-              + `&projectCode=${encodeURIComponent(projCode)}`);
+              + `&projectCode=${encodeURIComponent(projCode)}`;
 
     let data;
     try {
@@ -1627,7 +1614,6 @@ async function loadRollForward() {
 async function _loadAndPopulateGrid() {
     resetStep2State();
 
-    // Create or reuse a loading overlay
     let banner = document.getElementById('_wizardLoadBanner');
     const wrap = document.getElementById('tableBody')?.closest('table') ?? document.getElementById('tableBody');
 
@@ -1669,7 +1655,7 @@ async function _loadAndPopulateGrid() {
         await loadRollForward();    // fill Y1/Y2 cells that are still 0 with rolled-forward values
     } catch (err) {
         console.error('loadWizardDetail error:', err);
-        // Grid keeps mock data — not a hard failure for the user
+        // Non-fatal — the grid stays usable with whatever it already has.
     } finally {
         if (banner) banner.style.display = 'none';
         if (typeof window.btHidePageLoading === 'function')
@@ -1677,15 +1663,15 @@ async function _loadAndPopulateGrid() {
     }
 }
 
+/**
+ * Labels the Step 2 grid headers using the fiscal-year context: CURRENT =
+ * FY − 1 (the year the user is filing in), REQUESTED = FY itself (the
+ * focal column, highlighted via CSS), Y+1/Y+2 = forward projections.
+ */
 function updateTableHeaders() {
-    // FY = ปีที่ user "ของบ" (future, e.g. 2027 — the year the budget is FOR).
-    // CURRENT = FY - 1 (the year the user is filing in).
-    // REQUESTED = FY (the focal column — highlighted green via CSS).
-    // Y+1 / Y+2 = forward projections.
     const fy = currentFiscalYear();
     const layout = getYearContext(fy);
 
-    // Main budgetTable
     const h  = document.getElementById('hdr-cy');
     if (h)  h.textContent  = `${layout.filingYear} (CURRENT)`;
     // No "(REQUESTED)" label — indigo column tint already marks the focal year.
@@ -1735,47 +1721,41 @@ function showStep2Header() {
     if (banner) banner.style.display = '';
 }
 
+/**
+ * Resets Step 2 (main grid, Brain/Asset panels, and their filter UIs) to a
+ * blank state before a fresh load.
+ */
 function resetStep2State() {
-    // Clear Brain panel data and re-render
     brainContractTypes.forEach(ct => { ct.items = []; });
     initBrainTable();
 
-    // Clear Asset panel data and re-render
     assetGroups.forEach(g => { g.items = []; });
     initAssetTable();
 
-    // Clear main grid input values
     document.querySelectorAll(
         'tr.month-row .field-actual, tr.month-row .field-forecast, ' +
         'tr.month-row .field-Y1, tr.month-row .field-Y2, tr.month-row .field-Y3'
     ).forEach(inp => { inp.value = ''; });
 
-    // Clear year-budget attributes on cat-rows
     document.querySelectorAll('tr.cat-row[data-yearbudget]')
         .forEach(row => { row.dataset.yearbudget = '0'; });
 
-    // Reset main grid filter UI
     const filterSearch = document.getElementById('filterSearch');
     if (filterSearch) filterSearch.value = '';
     const allStatus = document.querySelector('input[name="filterStatus"][value="all"]');
     if (allStatus) allStatus.checked = true;
 
-    // Reset Brain panel filter UI
     const brainFilterSearch = document.getElementById('brainFilterSearch');
     if (brainFilterSearch) brainFilterSearch.value = '';
     const allBrainType = document.querySelector('input[name="brainFilterType"][value="all"]');
     if (allBrainType) allBrainType.checked = true;
 
-    // Reset Asset panel filter UI
     const assetFilterSearch = document.getElementById('assetFilterSearch');
     if (assetFilterSearch) assetFilterSearch.value = '';
     const allAssetAccount = document.querySelector('input[name="assetFilterAccount"][value="all"]');
     if (allAssetAccount) allAssetAccount.checked = true;
 
-    // Re-apply cleared filters so any pre-existing rows are shown correctly
     applyFilters();
-
-    // Recalculate footer totals to reflect cleared state
     recalc();
 }
 
@@ -1872,7 +1852,6 @@ async function goStep(n) {
     if (n === 3) buildSummary();
 }
 
-// ── BUILD SUMMARY (Step 3) ────────────────────────────────────
 // ── BUILD SUMMARY (Step 3) ────────────────────────────────────
 function buildSummary() {
     const setText = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
@@ -2123,12 +2102,17 @@ function collectWizardPayload(status) {
 }
 
 // ── SAVE / POST HANDLER ───────────────────────────────────────
-async function saveBudget(status) {
+// opts.quiet: Step 2's mid-edit checkpoint save — confirm with a toast and stay
+// in place instead of the full-screen success modal (that ceremony belongs to
+// the Step 3 / Summary primary save only).
+async function saveBudget(status, opts) {
+    const quiet = !!(opts && opts.quiet);
     syncBrainInputsToData(); syncBrainToMainGrid();
     syncAssetInputsToData(); syncAssetToMainGrid();
-    const btn = status === 'Pending'
-        ? document.getElementById('btnPostBudget')
-        : document.getElementById('btnSaveDraft');
+    const btn = quiet ? document.getElementById('btnSaveDraftStep2')
+              : status === 'Pending' ? document.getElementById('btnPostBudget')
+              : document.getElementById('btnSaveDraft');
+    const btnPrevHtml = btn ? btn.innerHTML : null;
     if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
 
     try {
@@ -2142,7 +2126,7 @@ async function saveBudget(status) {
             return;
         }
 
-        const res = await fetch(window.apiUrl('api/budget/save'), {
+        const res = await fetch(btApi.budget.save(), {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify(payload),
@@ -2167,6 +2151,13 @@ async function saveBudget(status) {
         // (Submit moved to the bulk "Send to Account" flow on Budget Overview — see
         // initEditMode's footer-label comment) — kept for if/when that changes.
         if (isPending && window._releaseEditLock) window._releaseEditLock();
+
+        // Quiet checkpoint (Step 2 footer button): toast + stay, no modal.
+        if (quiet && !isPending) {
+            showToast('บันทึกเรียบร้อยแล้ว ✓');
+            return;
+        }
+
         // ── Show success modal ────────────────────────────────
         const modal   = document.getElementById('saveSuccessModal');
         const icon    = document.getElementById('saveSuccessIcon');
@@ -2184,7 +2175,7 @@ async function saveBudget(status) {
                 btnDetail.onclick = function () {
                     // Prefer the human-readable REQUEST_CODE; fall back to GUID for legacy rows.
                     var detailKey = data.requestCode || data.requestGuid;
-                    window.location.href = window.apiUrl('Budget/Detail/' + detailKey);
+                    window.location.href = btApi.pages.budgetDetail(detailKey);
                 };
             }
             modal.style.display = 'flex';
@@ -2194,14 +2185,8 @@ async function saveBudget(status) {
     } finally {
         if (btn) {
             btn.disabled = false;
-            if (status === 'Pending') {
-                btn.textContent = 'Post Budget';
-            } else {
-                // ใน Edit mode คงชื่อปุ่มเป็น "บันทึกการแก้ไข"
-                btn.textContent = window._editPayload?.requestId
-                    ? 'บันทึกการแก้ไข'
-                    : 'Save as Draft';
-            }
+            // Restore the exact pre-save label (keeps the button's icon markup).
+            if (btnPrevHtml !== null) btn.innerHTML = btnPrevHtml;
         }
     }
 }
@@ -2252,7 +2237,7 @@ async function loadProjects(mapId, budgetType, periodYear) {
     updateSummaryProject('—');
 
     try {
-        const res = await fetch(window.apiUrl(`api/budget/projects?mapId=${encodeURIComponent(mapId)}&budgetType=Project&periodYear=${periodYear}`));
+        const res = await fetch(`${btApi.budget.projects()}?mapId=${encodeURIComponent(mapId)}&budgetType=Project&periodYear=${periodYear}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const list = await res.json();
 
@@ -2309,9 +2294,11 @@ function debounce(fn, ms = 200) {
     };
 }
 
-// Re-colors negative Budget/Actual/Forecast/Remaining cells after a table repaint
-// (recalc / initBrainTable / initAssetTable). Debounced so a burst of edits doesn't
-// re-scan the whole table on every keystroke.
+/**
+ * Re-colors negative Budget/Actual/Forecast/Remaining cells after a table
+ * repaint (recalc / initBrainTable / initAssetTable). Debounced so a burst
+ * of edits doesn't re-scan the whole table on every keystroke.
+ */
 const btScheduleNegColor = debounce(function () {
     if (typeof window.btColorizeNegatives !== 'function') return;
     ['tableBody', 'brainTableBody', 'assetTableBody'].forEach(function (id) {
@@ -2387,14 +2374,7 @@ function applyFilters() {
         else if (!groupVisible.has(gname)) groupVisible.set(gname, false);
     });
 
-    // ซ่อน/แสดง group-row และ group-subtotal-row ตามว่ามี account ในกลุ่มนั้นเหลือไหม
-    // หมายเหตุ: group-row ของคุณไม่ได้มี data-group จึงต้องใช้วิธีวิ่งตาม DOM แบบง่าย:
-    // - ถ้าคุณเพิ่ม data-group ให้ group-row/group-subtotal-row จะ robust กว่า
-    // ที่นี่ให้ทำแบบ "แนะนำให้เพิ่ม data-group" ด้านล่าง
     refreshGroupRowsVisibility(groupVisible);
-
-    // หลัง filter อาจทำให้ตัวเลขรวมอยาก recalculated ก็เรียก recalc() ได้ (optional)
-    //recalc();
 }
 
 function refreshGroupRowsVisibility(groupVisibleMap) {
@@ -2423,8 +2403,6 @@ function bindFilterUI() {
         r.addEventListener('change', applyFilters);
     });
 }
-//function openDrawer() { document.getElementById('filterDrawer').classList.add('open'); }
-//function closeDrawer() { document.getElementById('filterDrawer').classList.remove('open'); }
 
 function hideEmptyBrainSubtotals() {
     brainContractTypes.forEach(ct => {
@@ -2463,10 +2441,9 @@ function hidePlaceholderBrainItems() {
 function hideEmptyAssetSubtotals() {
     assetGroups.forEach(g => {
         const isEmpty = g.items.length === 0;
-        // Group rows switched from bd-section-row to asset-group-row when
-        // the panel became 3-level collapsible — keep the empty-hide guard
-        // pointing at the new class. The legacy subtotal row no longer
-        // exists; its querySelector returns null and the line is harmless.
+        // subtotalRow's selector targets a legacy row type that no longer
+        // exists in the panel markup; the querySelector below returns null
+        // and the line is a harmless no-op — not a bug.
         const headerRow   = document.querySelector(`#assetTableBody tr.asset-group-row[data-group="${g.accountCode}"]`);
         const subtotalRow = document.querySelector(`#assetTableBody tr.group-subtotal-row[data-group="${g.accountCode}"]`);
         // Empty asset categories must stay visible so users can add to any (matches brain panel).
@@ -2475,9 +2452,12 @@ function hideEmptyAssetSubtotals() {
     });
 }
 
-// Mirrors hidePlaceholderBrainItems: an unnamed ("(ระบุ)") item with no amount in any
-// month/forecast-type is hidden (not deleted) — it naturally contributes 0 to every
-// subtotal/total already, so no separate accumulation change is needed.
+/**
+ * Mirrors hidePlaceholderBrainItems: an unnamed ("(ระบุ)") item with no
+ * amount in any month/forecast-type is hidden (not deleted) — it naturally
+ * contributes 0 to every subtotal/total already, so no separate
+ * accumulation change is needed.
+ */
 function hidePlaceholderAssetItems() {
     assetGroups.forEach(g => {
         g.items.forEach(item => {
@@ -2602,7 +2582,6 @@ function populateBrainPanel(brainRows) {
 
     const ctPrefixMap = { '1': 'CT1', '2': 'CT2', '3': 'CT3', '4': 'CT4' };
 
-    // Reset items — preserve group definitions
     brainContractTypes.forEach(ct => { ct.items = []; });
 
     const itemMap = new Map(); // key: "CT1|subTypeName" → item object
@@ -2696,6 +2675,13 @@ function populateAssetFilterOptions() {
 
 // ── BRAIN TFOOT RECALC ────────────────────────────────────────
 
+/**
+ * Recomputes the brain panel's tfoot totals. Budget Y0 = Σ each item's
+ * current-year contract contribution (see brainCurrentYearBudget); since
+ * the baseline is FILE_ID-filtered, FORECAST_BUDGET equals the real
+ * BUDGETDETAIL total, so this sum agrees with the per-item/per-group
+ * figures and the main grid's brain row.
+ */
 function recalcBrainTfoot() {
     let totF0 = 0, totActual = 0, totY1 = 0, totY2 = 0, totY3 = 0;
 
@@ -2707,10 +2693,6 @@ function recalcBrainTfoot() {
         totY3  += parseFloat(unformatNumber(row.querySelector('.field-brain-y3')?.value    || '0')) || 0;
     });
 
-    // Budget Y0 = Σ each item's current-year contract contribution (see brainCurrentYearBudget).
-    // Now that the baseline is FILE_ID-filtered, FORECAST_BUDGET equals the real BUDGETDETAIL
-    // total, so this sum agrees with the per-item/per-group figures above and with the main
-    // grid's brain row — the earlier "mirror the main grid DOM" workaround is no longer needed.
     let totBudget = 0;
     brainContractTypes.forEach(ct => ct.items.forEach(it => { totBudget += brainCurrentYearBudget(it); }));
 
@@ -2895,7 +2877,7 @@ async function checkBudgetExists() {
     try {
         const params = new URLSearchParams({ mapId, fiscalYear: fy, budgetType: activeType });
         if (activeType !== 'BAU' && projCode) params.set('projectCode', projCode);
-        const res  = await fetch(window.apiUrl(`api/budget/check-exists?${params}`));
+        const res  = await fetch(`${btApi.budget.checkExists()}?${params}`);
         if (!res.ok) return;
         const data = await res.json();
         if (!data.found) { hideExistsBanner(); return; }
@@ -2937,7 +2919,7 @@ async function checkBudgetExists() {
                 nextBtn.innerHTML = '<i class="fa-solid fa-pen"></i> แก้ไขรายการเดิม';
                 nextBtn.onclick   = (e) => {
                     e.preventDefault();
-                    window.location.href = window.apiUrl(`Budget/Edit/${data.requestGuid}`);
+                    window.location.href = btApi.pages.budgetEdit(data.requestGuid);
                 };
             }
         }
@@ -3108,7 +3090,7 @@ function getAssetMainActualTotal(accountCode) {
 }
 
 function getAssetMainRemainingTotal(accountCode) {
-    // Option B: Budget − Actual − Forecast (direct calculation, no text-parse needed)
+    // Budget − Actual − Forecast, computed directly (no text-parsing needed).
     const budget = getAssetAnnualBudget(accountCode);
     const actual = getAssetMainActualTotal(accountCode);
     let forecast = 0;
@@ -3160,7 +3142,6 @@ function updateAssetBannerForAccount(accountCode) {
         }
     }
 
-    // Total column
     const actTotalEl = document.getElementById('abb-actual-total');
     if (actTotalEl) {
         actTotalEl.textContent = fmt2(actualRunTotal);
@@ -3207,12 +3188,13 @@ function recalcAssetItem(itemId, accountCode) {
     updateAssetBannerCurrent();
 }
 
-// Aggregates an asset group's items into the parent group row (asset-grp-*
-// cells). Renamed semantics: this function used to write to gsub-* cells
-// belonging to the legacy subtotal row; those rows are gone, the targets
-// are now the collapsible group-row data cells defined in initAssetTable.
-// Caller chain remains the same — recalcAssetItem still triggers it whenever
-// any month input changes — so the parent row updates live.
+/**
+ * Aggregates an asset group's items into the parent group row (asset-grp-*
+ * cells) — the collapsible group-row data cells defined in initAssetTable.
+ * Caller chain: recalcAssetItem triggers this whenever any month input
+ * changes, so the parent row updates live.
+ * @param {string} accountCode
+ */
 function recalcAssetGroupSubtotal(accountCode) {
     const g = assetGroups.find(x => x.accountCode === accountCode);
     if (!g) return;
@@ -3269,23 +3251,22 @@ function syncAssetInputsToData() {
     });
 }
 
+/**
+ * Renders the asset panel. 8-column layout mirrors the main grid: 1 sticky
+ * | CURRENT(4): Budget · Actual · Forecast · Remaining | REQUESTED(1) |
+ * PROJECTION(2). 3-level hierarchy (matches main grid behaviour):
+ * asset-group-row (account-code, aggregated data, click to toggle items) →
+ * cat-row (individual asset item, click to toggle months) → month-row
+ * (Jan..Dec, locked CURRENT month, editable rest). Subtotal rows are not
+ * rendered — aggregated data lives on the asset-group-row itself. Items
+ * start collapsed (display:none); user expands by clicking the parent
+ * group row.
+ */
 function initAssetTable() {
     const tbody = document.getElementById('assetTableBody');
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    // 8-column layout mirrors the main grid:
-    //   1 sticky | CURRENT(4): Budget · Actual · Forecast · Remaining |
-    //   REQUESTED(1) | PROJECTION(2)
-    //
-    // 3-level hierarchy (matches main grid behaviour):
-    //   asset-group-row   (account-code, aggregated data, click to toggle items)
-    //     └─ cat-row      (individual asset item, click to toggle months)
-    //          └─ month-row (Jan..Dec, locked CURRENT month, editable rest)
-    //
-    // Group subtotal rows have been removed — the aggregated data is on
-    // the asset-group-row itself now. Items start collapsed (display:none);
-    // user expands by clicking the parent group row.
     assetGroups.forEach(g => {
         const gr = document.createElement('tr');
         gr.className = 'cat-row asset-group-row';
@@ -3321,8 +3302,6 @@ function initAssetTable() {
             //     because system data must not vanish). The edit modal
             //     is the ONLY way to change Budget on legacy rows since
             //     f1/f2/f3 are now read-only inline.
-            // userAdded (new this session) → full edit + delete.
-            // Legacy (Oracle-loaded) → edit-only (opens forecast-only modal), no delete.
             const editBtn = `<button class="icon-btn" type="button"
                           onclick="event.stopPropagation(); openAssetEditModal('${item.id}')"
                           title="แก้ไขรายการ" aria-label="แก้ไขรายการ">
@@ -3355,8 +3334,6 @@ function initAssetTable() {
             tr.addEventListener('click', () => assetToggleBreakdown(item.id));
             tbody.appendChild(tr);
 
-            // Month rows — 8-column, same lock logic as brain/main grid.
-            //
             // Editability rules (per the "Asset table edit policy"):
             //   • userAdded items (added via preBudgetModal) — ALL month
             //     cells are read-only. To change them the user must go
@@ -3369,13 +3346,6 @@ function initAssetTable() {
             //
             // Budget / Remaining columns stay blank at the month level
             // (no per-month budget granularity in the data model).
-            // Helper — show '' instead of '0.00' when the underlying
-            // value is zero, so the placeholder "0.00" surfaces as a
-            // ghost hint. User can type straight into the cell without
-            // first deleting the "0.00" that was previously rendered.
-            // unformatNumber('') and parseFloat('') both treat empty as
-            // 0 downstream, so saves still see the right value. Uses the
-            // shared cellValue helper (same as the main grid + brain panel).
             months.forEach((month, mi) => {
                 const monthNo = mi + 1;
                 const md = item.months ? item.months[monthNo] : null;
@@ -3387,15 +3357,11 @@ function initAssetTable() {
                 const isLocked    = monthNo <= CLOSE_MONTH;
                 const isUserAdded = item.userAdded === true;
 
-                // f0 (Forecast / current year): always read-only in the panel — edit via modal.
                 const f0Input = `<input class="budget-inp field-asset-f0 locked-field" type="text"
                      inputmode="decimal"
                      value="${f0Val}" placeholder="0.00"
                      data-asset-item="${item.id}" data-month-no="${monthNo}" disabled />`;
 
-                // y1/y2/y3 (BUDGET columns) — always read-only now. Both
-                // userAdded and legacy rows must use the edit modal to
-                // change Budget values.
                 const yInput = (cls, val) =>
                     `<input class="budget-inp ${cls} locked-field" type="text"
                        value="${val}" placeholder="0.00"
@@ -3430,9 +3396,8 @@ function initAssetTable() {
             });
         });
 
-        // Group subtotal row removed — Total Gross in tfoot covers aggregation.
-        // recalcAssetGroupSubtotal() is still called by other paths but becomes
-        // a no-op when its target cells don't exist (it null-checks each).
+        // recalcAssetGroupSubtotal() is called by other paths too; it
+        // null-checks each target cell, so it's a safe no-op if they don't exist.
     });
 
     // Fill EVERY group row's subtotal cells. recalcAssetGroupSubtotal otherwise
@@ -3453,7 +3418,7 @@ function assetToggleBreakdown(itemId) {
     rows.forEach(r => { r.style.display = isOpen ? 'none' : ''; });
     if (chev) chev.textContent = isOpen ? '›' : '⌄';
 
-    // Phase 1 freeze panes — item-level (Layer 2) sticky.
+    // Item-level (Layer 2) sticky.
     const catRow = document.querySelector(`#assetTableBody tr.cat-row[data-acc="${itemId}"]:not(.asset-group-row)`);
     if (!catRow) return;
     if (!isOpen) {
@@ -3467,10 +3432,13 @@ function assetToggleBreakdown(itemId) {
     }
 }
 
-// Toggle the items (cat-row) under a given asset account-code group.
-// When closing, also collapse any open month-rows beneath those items so
-// the panel returns to its tidy parent-only state — mirrors how the main
-// grid's group rows behave.
+/**
+ * Toggles the items (cat-row) under a given asset account-code group. When
+ * closing, also collapses any open month-rows beneath those items so the
+ * panel returns to its tidy parent-only state — mirrors how the main grid's
+ * group rows behave.
+ * @param {string} accountCode
+ */
 function assetToggleGroup(accountCode) {
     const items  = document.querySelectorAll(`#assetTableBody tr.cat-row[data-acc][data-group="${accountCode}"]`);
     const months = document.querySelectorAll(`#assetTableBody tr.month-row[data-group="${accountCode}"]`);
@@ -3491,7 +3459,7 @@ function assetToggleGroup(accountCode) {
     }
     if (chev) chev.textContent = isOpen ? '›' : '⌄';
 
-    // Phase 1 freeze panes — group-level (Layer 1) sticky.
+    // Group-level (Layer 1) sticky.
     const groupRow = document.querySelector(`#assetTableBody tr.asset-group-row[data-group="${accountCode}"]`);
     if (!groupRow) return;
     if (isOpen) {
@@ -3546,6 +3514,13 @@ function assetDeleteItem(accountCode, itemId) {
     openItems.forEach(id => assetToggleBreakdown(id));
 }
 
+/**
+ * Recomputes the asset panel's tfoot totals. Budget total = Σ each asset
+ * group's annual budget — the data model tracks budgets only at the
+ * account-code group level (not per-item or per-month), so aggregation
+ * happens at that layer. Remaining mirrors the main grid formula: Budget −
+ * Actual − Forecast (no Y+1/Y+2 in the subtraction).
+ */
 function recalcAssetTfoot() {
     let totAct = 0, totF0 = 0, totY1 = 0, totY2 = 0, totY3 = 0;
 
@@ -3557,10 +3532,6 @@ function recalcAssetTfoot() {
         totY3  += parseFloat(unformatNumber(row.querySelector('.field-asset-y3')?.value  || '0')) || 0;
     });
 
-    // Budget total = sum of each asset group's annual budget. The data model
-    // tracks budgets only at the account-code group level (not per-item or
-    // per-month), so we aggregate at this layer. Remaining mirrors the main
-    // grid formula: Budget − Actual − Forecast (no Y+1/Y+2 in the subtract).
     let totBudget = 0;
     if (typeof getAssetAnnualBudget === 'function' && Array.isArray(assetGroups)) {
         assetGroups.forEach(g => {
@@ -3664,10 +3635,11 @@ function closeAssetPanel() {
     panel.setAttribute('aria-hidden', 'true');
 }
 
+/**
+ * Same year semantics as updateTableHeaders (see its doc comment) — derives
+ * CURRENT/Y+1/Y+2 via getYearContext.
+ */
 function updateAssetHeaders() {
-    // Same year semantics as updateTableHeaders — see comment block there.
-    // Bug fix: previous code had `cy + 546` for Y3 (a Buddhist-era leftover);
-    // now derives Y+2 cleanly via getYearContext.
     const fy = currentFiscalYear();
     const layout = getYearContext(fy);
     const h  = document.getElementById('ahdr-cy');
@@ -3840,9 +3812,11 @@ function assetEditFormatAmount() {
     try { el.setSelectionRange(newCaret, newCaret); } catch (e) { /* ignore */ }
 }
 
-// One-time event wiring (idempotent — checks a flag so re-entry doesn't
-// stack multiple listeners). Called from openAssetEditModal.
 let _assetEditWired = false;
+/**
+ * One-time event wiring (idempotent — checks a flag so re-entry doesn't
+ * stack multiple listeners). Called from openAssetEditModal.
+ */
 function wireAssetEditModalEvents() {
     if (_assetEditWired) return;
     document.getElementById('assetEditCategory').addEventListener('change', () => {
@@ -3910,7 +3884,6 @@ function openAssetEditModal(itemId) {
     const dur = parseInt(foundItem.lifespan ?? 0, 10);
     if (dur) document.getElementById('assetEditDuration').value = String(dur);
 
-    // End date (auto) + amount formatted with commas.
     assetEditUpdateEndDate();
     const amtEl = document.getElementById('assetEditAmount');
     amtEl.value = foundAmount > 0 ? foundAmount.toFixed(2) : '';
@@ -4076,10 +4049,8 @@ function openBrainPanel() {
     overlay.classList.add('show');
     panel.setAttribute('aria-hidden', 'false');
 
-    // render เมื่อเปิด
     updateTableHeaders();
     initBrainTable();
-    // Populate cat-row summary cells (Actual / Y1 / Y2 / Y3) from rendered month row inputs
     brainContractTypes.forEach(ct => {
         ct.items.forEach(item => recalcBrainItem(item.id));
     });
@@ -4133,11 +4104,6 @@ function togglePanelFilter(panel) {
         overlay?.classList.toggle('show', isOpen);
     }
 }
-
-//function setText(id, v) {
-//    const e = document.getElementById(id);
-//    if (e) e.textContent = v;
-//}
 
 function setText(id, text) {
     const el = document.getElementById(id);
@@ -4211,8 +4177,13 @@ function showBrainEditErr(id, msg) {
     if (e) { e.textContent = msg; e.style.display = 'block'; }
 }
 
-// Reconstruct a yyyy-MM-dd end date from a saved item's meta (start + month
-// duration). Fallback for the edit modal when meta.endRaw isn't present.
+/**
+ * Reconstructs a yyyy-MM-dd end date from a saved item's meta (start +
+ * month duration). Fallback for the edit modal when meta.endRaw isn't
+ * present.
+ * @param {{start?: string, duration?: number|string}} meta
+ * @returns {string}
+ */
 function brainEndRawFromMeta(meta) {
     if (!meta || !meta.start || !meta.duration) return '';
     const d   = new Date(meta.start);
@@ -4248,9 +4219,13 @@ function bindDateInputValue(elId, isoValue) {
     }
 }
 
-// Edit modal mirrors the Add modal (วันเริ่ม + วันสิ้นสุด → monthly distribution).
-// Only userAdded items reach here — legacy rows have no edit button. หมวด is
-// display-only (changing category = moving groups, out of scope).
+/**
+ * Edit modal mirrors the Add modal (วันเริ่ม + วันสิ้นสุด → monthly
+ * distribution). Only userAdded items reach here — legacy rows have no
+ * edit button. หมวด is display-only (changing category = moving groups,
+ * out of scope).
+ * @param {string} itemId
+ */
 function openBrainEditModal(itemId) {
     const found = findBrainItem(itemId);
     if (!found) return;
@@ -4287,10 +4262,6 @@ function closeBrainEditModal() {
     modal.classList.remove('show');
     modal.setAttribute('aria-hidden', 'true');
 }
-
-// calcYearsFromDates removed — the brain edit modal now uses the pattern-based
-// distribution (computeBrainMonths / computeBrainEndDate); date-diff year
-// estimation is no longer needed.
 
 function saveBrainEditModal() {
     syncBrainInputsToData();
@@ -4374,10 +4345,15 @@ function saveBrainEditModal() {
     syncBrainToMainGrid();
 }
 
-// Monotonic counter + timestamp — NOT Math.random(): a random 1000-9999 pool has no
-// collision check, and two distinct items sharing an id makes openBrainEditModal()/
-// brainDeleteItem() (which look up purely by id) silently operate on the wrong item.
 let _brainItemIdSeq = 0;
+/**
+ * Generates a unique brain item id using a monotonic counter + timestamp —
+ * NOT Math.random(): a random 1000-9999 pool has no collision check, and
+ * two distinct items sharing an id makes openBrainEditModal() /
+ * brainDeleteItem() (which look up purely by id) silently operate on the
+ * wrong item.
+ * @returns {string}
+ */
 function genBrainItemId() {
     _brainItemIdSeq += 1;
     return `IT-ITEM-${Date.now()}-${_brainItemIdSeq}`;
@@ -4402,9 +4378,15 @@ function fillBrainContractTypeOptions(selectedId, elId) {
 
 
 // ── BRAIN PAYMENT DISTRIBUTION — pure helpers (shared by the Add + Edit modals) ──
-// Distribute `total` across the 12-month × 4-year (f0..f3) grid by pattern.
-// f0=2026 (filing), f1=2027 (FY), f2=2028, f3=2029. Rounding drift is pushed into
-// the LAST filled cell so each column's sum equals `total` exactly. Pure: no DOM.
+
+/**
+ * Distributes `total` across the 12-month × 4-year (f0..f3) grid by
+ * pattern. f0=2026 (filing), f1=2027 (FY), f2=2028, f3=2029. Rounding
+ * drift is pushed into the LAST filled cell so each column's sum equals
+ * `total` exactly. Pure — no DOM access.
+ * @param {{pattern: 'once'|'yearly'|'monthly', startMonth: number, startYear: number, dur: number, total: number}} args
+ * @returns {Object<number, {actual: number, f0: number, f1: number, f2: number, f3: number}>}
+ */
 function computeBrainMonths({ pattern, startMonth, startYear, dur, total }) {
     const FILING_YEAR = 2026;                              // = fiscalYear - 1
     const fieldFor = (year) => `f${year - FILING_YEAR}`;   // 2027→f1, 2028→f2, 2029→f3
@@ -4431,9 +4413,14 @@ function computeBrainMonths({ pattern, startMonth, startYear, dur, total }) {
     return months;
 }
 
-// Last-installment date as dd/MM/yyyy = last calendar day of the last-installment
-// month. new Date(y, m, 0) → day 0 of the next month = last day of month m (m is
-// 1-based here, so it points one month ahead, landing on the last intended day).
+/**
+ * Last-installment date as dd/MM/yyyy: the last calendar day of the
+ * last-installment month. `new Date(y, m, 0)` returns day 0 of the next
+ * month, i.e. the last day of month m (m is 1-based here, so it points
+ * one month ahead, landing on the intended last day).
+ * @param {{pattern: 'once'|'yearly'|'monthly', startMonth: number, startYear: number, dur: number}} args
+ * @returns {string} dd/MM/yyyy
+ */
 function computeBrainEndDate({ pattern, startMonth, startYear, dur }) {
     let lastY = startYear, lastM = startMonth;
     if (pattern === 'yearly')       { lastY = startYear + dur - 1; lastM = startMonth; }
@@ -4444,18 +4431,25 @@ function computeBrainEndDate({ pattern, startMonth, startYear, dur }) {
     return `${pad(lastDay)}/${pad(lastM)}/${lastY}`;
 }
 
-// Digits only, max 2 chars — blocks dots, decimals, letters, sign.
+/**
+ * Restricts input to digits only, max 2 characters — blocks dots,
+ * decimals, letters, and sign characters.
+ * @param {HTMLInputElement} el
+ */
 function sanitizeBrainDuration(el) {
     if (el) el.value = (el.value || '').replace(/\D/g, '').slice(0, 2);
 }
 
 
-// Live preview of the payment distribution + last-payment date. Mirrors the
-// asset preBudgetModal pbPreview pill. Shows once start+pattern+years are set;
-// the per-installment amount appears once a positive total is entered.
-// Live preview for the modal identified by `scope` ('Add' | 'Edit' — default
-// 'Add'). Writes brain${scope}End (dd/MM/yyyy via computeBrainEndDate) and
-// brain${scope}PreviewText; shows once start+pattern(+duration) are set.
+/**
+ * Live preview of the payment distribution + last-payment date for the
+ * modal identified by `scope` ('Add' | 'Edit' — default 'Add'). Mirrors
+ * the asset preBudgetModal pbPreview pill. Writes brain${scope}End
+ * (dd/MM/yyyy via computeBrainEndDate) and brain${scope}PreviewText; shows
+ * once start+pattern(+duration) are set, and the per-installment amount
+ * appears once a positive total is entered.
+ * @param {'Add'|'Edit'} [scope]
+ */
 function updateBrainPaymentPreview(scope) {
     scope = scope || 'Add';
     const preview  = document.getElementById(`brain${scope}Preview`);
@@ -4547,8 +4541,10 @@ function initWizard() {
 }
 
 // ── EDIT MODE INIT ────────────────────────────────────────────
-// Reads window._editPayload (injected by Edit.cshtml) and pre-populates
-// Step 1 fields so the user sees the existing request values on load.
+/**
+ * Reads window._editPayload (injected by Edit.cshtml) and pre-populates
+ * Step 1 fields so the user sees the existing request values on load.
+ */
 function initEditMode() {
     const p = window._editPayload;
     if (!p || !p.requestId) return;
@@ -4564,7 +4560,7 @@ function initEditMode() {
             projectCode: p.projectCode ?? null,
         };
         let lockHeartbeatTimer = setInterval(function () {
-            fetch(window.apiUrl('api/budget/lock/heartbeat'), {
+            fetch(btApi.budget.lockHeartbeat(), {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body:    JSON.stringify(lockSlot),
@@ -4574,13 +4570,13 @@ function initEditMode() {
         window.addEventListener('beforeunload', function () {
             if (lockHeartbeatTimer) clearInterval(lockHeartbeatTimer);
             var blob = new Blob([JSON.stringify(lockSlot)], { type: 'application/json' });
-            navigator.sendBeacon(window.apiUrl('api/budget/lock/release'), blob);
+            navigator.sendBeacon(btApi.budget.lockRelease(), blob);
         });
 
         // Exposed so saveBudget() can release early on a successful Submit — see there.
         window._releaseEditLock = function () {
             if (lockHeartbeatTimer) { clearInterval(lockHeartbeatTimer); lockHeartbeatTimer = null; }
-            return fetch(window.apiUrl('api/budget/lock/release'), {
+            return fetch(btApi.budget.lockRelease(), {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body:    JSON.stringify(lockSlot),
@@ -4598,12 +4594,10 @@ function initEditMode() {
     if (notesEl)    notesEl.value    = p.notes ?? '';
     if (projCodeEl) projCodeEl.value = p.projectCode ?? (p.budgetType === 'BAU' ? 'BAU' : '');
 
-    // Set BAU / Project segment button
     document.querySelectorAll('.seg-btn').forEach(btn => {
         btn.classList.toggle('active', btn.textContent.trim() === p.budgetType);
     });
 
-    // Show/hide project field
     const projRow = document.getElementById('projectRow');
     if (projRow) projRow.style.display = p.budgetType === 'BAU' ? 'none' : '';
 
@@ -4616,14 +4610,12 @@ function initEditMode() {
         el.style.cursor    = 'not-allowed';
     });
 
-    // Disable seg-btn clicks
     document.querySelectorAll('.seg-btn').forEach(btn => {
         btn.disabled       = true;
         btn.style.cursor   = 'default';
         btn.style.opacity  = '0.7';
     });
 
-    // Disable project search icon/button if present
     document.querySelectorAll('#projectRow button, #projectRow .search-btn')
         .forEach(b => { b.disabled = true; });
 
@@ -4642,14 +4634,18 @@ function initEditMode() {
 }
 
 // ── CREATE-FROM-OVERVIEW PREFILL ──────────────────────────────
-// When the user clicks "สร้างงบประมาณ" on a Waiting row in Budget Overview, the
-// dept / FY / type / project are already chosen and arrive as query params. In that
-// case Step 1 (Setup) is redundant: hide it, pre-fill the hidden Step-1 fields that
-// drive the grid + read-only header, collapse the stepper to two steps (Budget Input
-// → 1, Summary → 2), and jump straight to the grid.
-// No params → ordinary Create (Step 1 shown). Edit mode wins (handled by initEditMode).
-// Returns the prefill params when this is an overview "สร้างงบประมาณ" deep-link, else null.
-// (No params → ordinary Create with Step 1; Edit mode is owned by initEditMode.)
+/**
+ * When the user clicks "สร้างงบประมาณ" on a Waiting row in Budget Overview,
+ * the dept/FY/type/project are already chosen and arrive as query params.
+ * In that case Step 1 (Setup) is redundant: hide it, pre-fill the hidden
+ * Step-1 fields that drive the grid + read-only header, collapse the
+ * stepper to two steps (Budget Input → 1, Summary → 2), and jump straight
+ * to the grid.
+ * @returns {{mapId: string, fy: string, type: string, projectCode: string, projectName: string}|null}
+ *   The prefill params for an overview "สร้างงบประมาณ" deep-link, or null
+ *   for an ordinary Create (Step 1 shown). Edit mode is owned separately by
+ *   initEditMode.
+ */
 function overviewPrefillParams() {
     if (window._editPayload && window._editPayload.requestId) return null;
     const p     = new URLSearchParams(window.location.search);
@@ -4701,8 +4697,11 @@ function initOverviewPrefill() {
     goStep(2);
 }
 
-// Hide Step 1 (Setup) and present the wizard as 2 steps — shared by Edit mode and the
-// overview-prefill flow (both skip Setup and open straight on the Budget Input grid).
+/**
+ * Hides Step 1 (Setup) and presents the wizard as 2 steps — shared by Edit
+ * mode and the overview-prefill flow (both skip Setup and open straight on
+ * the Budget Input grid).
+ */
 function enterTwoStepLayout() {
     document.getElementById('page1')?.classList.remove('active');
     document.getElementById('page2')?.classList.add('active');
@@ -4718,9 +4717,12 @@ function enterTwoStepLayout() {
     collapseStepperToTwo();
 }
 
-// Hide the "Setup" step and renumber the remaining two on page2/page3's static steppers.
-// With Setup gone, the two survivors keep flex:1 and drift to opposite edges with a very long
-// connector — so center them with a short fixed line for a tighter 2-step look.
+/**
+ * Hides the "Setup" step and renumbers the remaining two on page2/page3's
+ * static steppers. With Setup gone, the two survivors keep flex:1 and
+ * drift to opposite edges with a very long connector, so this centers them
+ * with a short fixed line for a tighter 2-step look.
+ */
 function collapseStepperToTwo() {
     ['page2', 'page3'].forEach(pid => {
         const page = document.getElementById(pid);
@@ -4728,9 +4730,8 @@ function collapseStepperToTwo() {
         const stepper = page.querySelector('.stepper');
         const items = page.querySelectorAll('.stepper .step-item');
         const lines = page.querySelectorAll('.stepper .step-line');
-        if (items[0]) items[0].style.display = 'none';   // hide "Setup"
-        if (lines[0]) lines[0].style.display = 'none';   // hide its connector
-        // Tighten the 2-step layout: center, shrink items to content, short connector.
+        if (items[0]) items[0].style.display = 'none';
+        if (lines[0]) lines[0].style.display = 'none';
         if (stepper)  stepper.style.justifyContent = 'center';
         if (items[1]) items[1].style.flex = '0 0 auto';
         if (items[2]) items[2].style.flex = '0 0 auto';
@@ -4744,8 +4745,10 @@ function collapseStepperToTwo() {
 }
 
 // ── LOAD EDIT LINES ───────────────────────────────────────────
-// Fetches the saved detail lines for the current request and overlays
-// their forecast amounts onto the already-rendered Step 2 grid.
+/**
+ * Fetches the saved detail lines for the current request and overlays
+ * their forecast amounts onto the already-rendered Step 2 grid.
+ */
 async function loadEditLines() {
     const p = window._editPayload;
     if (!p || !p.requestId) return;
@@ -4756,7 +4759,7 @@ async function loadEditLines() {
     const panelCodes = new Set([BRAIN_ACCOUNT_CODE, ...ASSET_ACCOUNT_CODES]);
 
     try {
-        const res = await fetch(window.apiUrl(`api/budget/request-lines/${guid}`));
+        const res = await fetch(btApi.budget.requestLines(guid));
         if (!res.ok) return;
         const lines = await res.json();
 
@@ -4785,7 +4788,6 @@ async function loadEditLines() {
         }
 
         // ── Pass 2: overlay saved amounts onto asset panel items ─────────────
-        // Group saved lines by accountCode for asset accounts
         const savedByAcc = {};
         for (const line of lines) {
             if (!ASSET_ACCOUNT_CODES.has(line.accountCode)) continue;
@@ -4876,7 +4878,6 @@ async function loadEditLines() {
             assetPanelDirty = true;
         }
 
-        // Re-render asset table if any asset amounts were updated
         if (assetPanelDirty) {
             initAssetTable();
             assetGroups.forEach(g => {
@@ -4890,7 +4891,6 @@ async function loadEditLines() {
             // Snapshot Oracle-origin brain item IDs before loadEditLines creates any new items.
             const oracleBrainIds = new Set(brainContractTypes.flatMap(ct => ct.items).map(i => i.id));
 
-            // Zero all brain items first
             brainContractTypes.forEach(ct => {
                 ct.items.forEach(item => {
                     for (let m = 1; m <= 12; m++) {
@@ -4901,7 +4901,6 @@ async function loadEditLines() {
                 });
             });
 
-            // All brain items flattened
             const allBrainItems = brainContractTypes.flatMap(ct => ct.items);
 
             // ITEM_SEQ-aware: resolve by seq when present (claim an Oracle item once by name, else
@@ -5001,7 +5000,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.btHidePageLoading();
     }
 
-    // Wire dept change → reload projects for the currently active budget type
     const deptEl = document.getElementById('f-dept');
     if (deptEl) {
         deptEl.addEventListener('change', () => {
@@ -5010,7 +5008,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Mirror project selection into hidden f-project-code + update summary panel
     const projEl = document.getElementById('f-proj');
     if (projEl) {
         projEl.addEventListener('change', () => {
@@ -5021,7 +5018,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Wire fiscal-year change → re-fetch projects for current dept + type
     const fyEl = document.getElementById('f-fy');
     if (fyEl) {
         fyEl.addEventListener('change', () => {
@@ -5031,13 +5027,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Brain filter inputs
     document.getElementById('brainFilterSearch')
         ?.addEventListener('input', applyBrainFilters);
     document.querySelectorAll('input[name="brainFilterType"]')
         .forEach(r => r.addEventListener('change', applyBrainFilters));
 
-    // Asset filter inputs
     document.getElementById('assetFilterSearch')
         ?.addEventListener('input', applyAssetFilters);
     document.querySelectorAll('input[name="assetFilterAccount"]')
@@ -5050,8 +5044,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // dispatches the same `saveBudget('Draft')` handler.
     document.getElementById('btnSaveDraft')
         ?.addEventListener('click', () => saveBudget(btDraftStatus()));
+    // Step 2 checkpoint save: quiet — toast + stay on the grid, no success modal.
     document.getElementById('btnSaveDraftStep2')
-        ?.addEventListener('click', () => saveBudget(btDraftStatus()));
+        ?.addEventListener('click', () => saveBudget(btDraftStatus(), { quiet: true }));
 
     // ── Step 1: check for existing request when key fields change ──
     document.getElementById('f-dept')
@@ -5064,7 +5059,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         .forEach(btn => btn.addEventListener('click',
             () => setTimeout(checkBudgetExists, 50)));
 
-    // Autosave Phase 1 — wire all input listeners after the DOM is ready.
+    // Wire autosave input listeners after the DOM is ready.
     if (typeof btAutosaveSetupListeners === 'function') {
         btAutosaveSetupListeners();
     }
@@ -5131,13 +5126,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
 
-// ══════════════════════════════════════════════════════════════════════════
-// SUB-ROW MODAL MODULE (2026-06-22)
-// Brain/Asset Add+Edit modals now hold N sub-rows under one parent
-// (CT+name for brain; accountCode+name for asset). Each sub-row → its own
-// REQUEST_DETAIL.ITEM_SEQ + ITEM_QTY. Backwards compatible: qty=1 produces
-// identical wire numbers to the pre-refactor single-item flow.
-// ══════════════════════════════════════════════════════════════════════════
+// ── SUB-ROW MODAL MODULE ──────────────────────────────────────
+/**
+ * Brain/Asset Add+Edit modals hold N sub-rows under one parent (CT+name
+ * for brain; accountCode+name for asset). Each sub-row maps to its own
+ * REQUEST_DETAIL.ITEM_SEQ + ITEM_QTY. Backwards compatible: qty=1 produces
+ * identical wire numbers to the pre-refactor single-item flow.
+ */
 
 window._btSubRowState = window._btSubRowState || {};
 
@@ -5179,7 +5174,12 @@ function btComputeAssetEnd(startISO, years) {
     return `${e.getFullYear()}-${pad(e.getMonth() + 1)}-${pad(e.getDate())}`;
 }
 
-// Convert ISO YYYY-MM-DD to display dd/mm/yyyy. The underlying row.endDate stays ISO.
+/**
+ * Converts ISO YYYY-MM-DD to display dd/mm/yyyy. The underlying
+ * row.endDate stays ISO.
+ * @param {string} iso
+ * @returns {string}
+ */
 function btFmtDateDisplay(iso) {
     if (!iso) return '';
     const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -5535,10 +5535,16 @@ function btComputeMonthsFromRange(startISO, endISO, total, fy) {
     return months;
 }
 
-// Recover a sub-row's ORIGINAL entered dates from its saved per-month amounts.
-// cells = [{ year, month, amount }] chronological. Full middle months carry rate R (= max amount);
-// first/last are day-prorated → days = round(amount/R × daysInMonth). ≥3 months needed to know R;
-// fewer → month boundaries. Then undo the +1/−1 the calc applied.
+/**
+ * Recovers a sub-row's ORIGINAL entered dates from its saved per-month
+ * amounts. `cells` = [{ year, month, amount }] chronological. Full middle
+ * months carry rate R (= max amount); first/last are day-prorated → days
+ * = round(amount/R × daysInMonth). ≥3 months are needed to know R; fewer
+ * falls back to whole-month boundaries. Undoes the +1/−1 day adjustment
+ * that btComputeMonthsFromRange applied.
+ * @param {{year: number, month: number, amount: number}[]} cells
+ * @returns {{startISO: string, endISO: string}}
+ */
 function btBackcalcRangeFromCells(cells) {
     const pad = (n) => String(n).padStart(2, '0');
     const dim = (y, m) => new Date(y, m, 0).getDate();   // m = 1..12
@@ -5579,8 +5585,11 @@ document.addEventListener('keydown', function (e) {
     }
 });
 
-/* Build the dropdown list of distinct names for the current category in modalId.
-   modalId = 'assetEdit' | 'brainEdit' */
+/**
+ * Builds the dropdown list of distinct names for the current category in
+ * modalId.
+ * @param {'assetEdit'|'brainEdit'} modalId
+ */
 function btBuildNameList(modalId) {
     const listEl = document.getElementById(modalId + 'NameList');
     if (!listEl) return;
@@ -5628,7 +5637,11 @@ function btBuildNameList(modalId) {
     listEl.appendChild(liNew);
 }
 
-/* Wire the name combobox for modalId once (idempotent — guarded by data-btNameboxWired). */
+/**
+ * Wires the name combobox for modalId once (idempotent — guarded by
+ * data-btNameboxWired).
+ * @param {string} modalId
+ */
 function btWireNameCombobox(modalId) {
     const nameInp = document.getElementById(modalId + 'Name');
     const listEl  = document.getElementById(modalId + 'NameList');
@@ -5818,13 +5831,15 @@ function btApplyForecastGate(modalId, y0Budget) {
     if (hint) hint.style.display = enabled ? 'none' : '';
 }
 
-/* ── Asset Budget matrix (Phase 1) ────────────────────────────────────────
-   12 months x 3 budget years (fy / fy+1 / fy+2 → item.months[m].f1/f2/f3).
-   Direct entry only — no distribution, no date ranges, no negative amounts
-   (same numeric filter as the Forecast grid — see formatBudgetInputLive).
-   Renders against a single item (the one the modal was opened for). Go-live
-   dates are persisted per FT in ITEM_GO_LIVE_DATE (item.goLiveByFt in memory);
-   each is constrained to its own budget year. */
+// ── Asset Budget matrix ──────────────────────────────────────────────────
+/**
+ * 12 months × 3 budget years (fy / fy+1 / fy+2 → item.months[m].f1/f2/f3).
+ * Direct entry only — no distribution, no date ranges, no negative amounts
+ * (same numeric filter as the Forecast grid — see formatBudgetInputLive).
+ * Renders against a single item (the one the modal was opened for). Go-live
+ * dates are persisted per FT in ITEM_GO_LIVE_DATE (item.goLiveByFt in
+ * memory); each is constrained to its own budget year.
+ */
 const _BT_AM_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
                         'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 
@@ -5904,11 +5919,17 @@ function btRenderAssetBudgetMatrix(item, opts) {
     btValidateAssetGoLive(container, fy);   // catch a stale mismatched value already on the item
 }
 
-// Each go-live column must fall within its own budget year (ft N → fyBase+(N-1)). Empty is
-// valid (optional field). Returns overall validity; also updates the red-border + inline
-// "ต้องอยู่ในปี …" message on each input as a side effect. Styles both the original
-// (canonical-value) input and its flatpickr altInput, since altInput is the one the user
-// actually sees and class/attribute changes on the source input aren't mirrored to it.
+/**
+ * Validates that each go-live column falls within its own budget year (ft
+ * N → fyBase+(N-1)); empty is valid (optional field). Updates the
+ * red-border + inline "ต้องอยู่ในปี …" message on each input as a side
+ * effect. Styles both the original (canonical-value) input and its
+ * flatpickr altInput, since altInput is what the user actually sees and
+ * class/attribute changes on the source input aren't mirrored to it.
+ * @param {HTMLElement} container
+ * @param {number} fyBase
+ * @returns {boolean} overall validity
+ */
 function btValidateAssetGoLive(container, fyBase) {
     let allValid = true;
     container.querySelectorAll('[data-golive-ft]').forEach(function (inp) {
@@ -5992,9 +6013,9 @@ window.openBrainEditModal = function (itemId) {
         }
     }
 
-    // Budget rows per sibling: ONE row spanning its full range across f1/f2/f3.
-    // A cross-year contract (e.g. 01/08/2027–31/12/2028) must not split into two rows.
-    // Budget rows per sibling: build chronological cells across f1/f2/f3, back-calc real dates.
+    // Budget rows per sibling: build chronological cells across f1/f2/f3, back-calc real
+    // dates. A cross-year contract (e.g. 01/08/2027–31/12/2028) must resolve to one
+    // consistent range, not split arbitrarily.
     const ftYear = { f1: fy, f2: fy + 1, f3: fy + 2 };
     for (const item of siblings) {
         const qty = parseInt(item.qty, 10) > 0 ? parseInt(item.qty, 10) : 1;
@@ -6040,7 +6061,10 @@ window.openBrainEditModal = function (itemId) {
     if (m) { m.classList.add('show'); m.setAttribute('aria-hidden', 'false'); }
 };
 
-/* Open the brain EDIT modal in blank "new item" mode (Stage 1 temp entry point). */
+/**
+ * Opens the brain EDIT modal in blank "new item" mode (Stage 1 temp entry
+ * point).
+ */
 window.openBrainAddViaEdit = function () {
     if (typeof fillBrainContractTypeOptions === 'function')
         fillBrainContractTypeOptions('', 'brainEditContractType');
@@ -6289,7 +6313,10 @@ window.openAssetEditModal = function (itemId) {
     if (m) { m.classList.add('show'); m.setAttribute('aria-hidden', 'false'); }
 };
 
-/* Open the asset EDIT modal in blank "new item" mode (Stage 1 temp entry point). */
+/**
+ * Opens the asset EDIT modal in blank "new item" mode (Stage 1 temp entry
+ * point).
+ */
 window.openAssetAddNew = function () {
     const titleEl = document.getElementById('assetEditTitle');
     if (titleEl) titleEl.textContent = 'เพิ่มรายการ Asset';
@@ -6418,7 +6445,7 @@ window.saveAssetEditModal = async function (keepOpen) {
     } else {
         grp.items = grp.items.filter(i => i.name !== oldName);
         // Build exactly ONE new item straight from the budget matrix + forecast grid —
-        // Phase 1 is one item per asset name, no sub-row list.
+        // currently one item per asset name, no sub-row list.
         const monthsNew = {};
         for (let m = 1; m <= 12; m++) monthsNew[m] = { actual: 0, f0: 0, f1: 0, f2: 0, f3: 0 };
         let hasAnyData = false;

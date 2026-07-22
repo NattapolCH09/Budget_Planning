@@ -1,10 +1,3 @@
-// Calls PKG_BUDGET_SMARTREP_MANAGE.GET_PROJECT_BY_YEAR_WEBAPP (stored procedure / RefCursor)
-// which filters by department (MAP_ID), budget type, and fiscal year (Christian Era).
-// Not inheriting from ConsolReportRepositoryBase for the same reason as the other
-// budget master-data repositories: that base is scoped to Consolidation report concerns
-// and pulls in GuardHasRows / SaveJobFile / RunWithJobHandling / IConsolExcelGenerator.
-// The two helpers we actually need — CallRefCursor and MapOracleType — are duplicated
-// as private members, exactly as the base class itself uses them.
 using System.Data;
 using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
@@ -16,17 +9,31 @@ using Oracle.ManagedDataAccess.Client;
 
 namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 
+/// <summary>
+/// Calls PKG_BUDGET_SMARTREP_MANAGE.GET_PROJECT_BY_YEAR_WEBAPP (stored procedure / RefCursor),
+/// which filters by department (MAP_ID), budget type, and fiscal year (Christian Era).
+/// </summary>
+/// <remarks>
+/// Does not inherit from <c>ConsolReportRepositoryBase</c> for the same reason as the other
+/// budget master-data repositories: that base is scoped to Consolidation report concerns and
+/// pulls in GuardHasRows / SaveJobFile / RunWithJobHandling / IConsolExcelGenerator. The two
+/// helpers actually needed — <see cref="CallRefCursor"/> and <see cref="MapOracleType"/> — are
+/// duplicated as private members, exactly as the base class itself uses them.
+/// </remarks>
 public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
 {
     private const int CommandTimeout = 120;
 
     private readonly string                                  _connectionString;
     private readonly IAppLogger                              _appLogger;
-    // Comma-separated baseline FILE_IDs (config keys BudgetBaseline:FileIdMain / :FileIdActual) —
-    // see GetFileScopedProjectKeysAsync. FileIdMain ("900000") scopes BUDGET_SMARTREP_BUDGETDETAIL;
-    // FileIdActual ("900001") scopes BUDGET_SMARTREP_ACTUALDETAIL via a third union branch, so
-    // keys also include (MAP_ID, PROJECT_CODE) combos that only ever posted actuals, never a
-    // budget line. Empty/missing = no scoping (either one).
+
+    /// <summary>
+    /// Comma-separated baseline FILE_IDs (config keys BudgetBaseline:FileIdMain / :FileIdActual) —
+    /// see <see cref="GetFileScopedProjectKeysAsync"/>. FileIdMain ("900000") scopes
+    /// BUDGET_SMARTREP_BUDGETDETAIL; FileIdActual ("900001") scopes BUDGET_SMARTREP_ACTUALDETAIL
+    /// via a third union branch, so keys also include (MAP_ID, PROJECT_CODE) combos that only
+    /// ever posted actuals, never a budget line. Empty/missing = no scoping (either one).
+    /// </summary>
     private readonly string                                  _baselineFileIdMain;
     private readonly string                                  _baselineFileIdActual;
     private readonly ILogger<OracleBudgetProjectRepository>  _logger;
@@ -67,7 +74,10 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
         }, ct);
     }
 
-    // ── GetProjectsUpToYearAsync (direct view read — VW_BUDGET_SR_PROJECT_BY_YEAR) ──
+    /// <summary>
+    /// Direct view read (VW_BUDGET_SR_PROJECT_BY_YEAR + VW_BUDGET_SR_PROJECT_LIST) — not a
+    /// stored-procedure call.
+    /// </summary>
     public async Task<IReadOnlyList<BudgetProject>> GetProjectsUpToYearAsync(
         IReadOnlyList<long>? mapIds, int fiscalYear, CancellationToken ct = default)
     {
@@ -138,8 +148,10 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
         return list;
     }
 
-    // ── GetFileScopedProjectKeysAsync (direct table read — BUDGET_SMARTREP_BUDGETDETAIL /
-    // BUDGET_SMARTREP_ACTUALDETAIL) ──
+    /// <summary>
+    /// Direct table read (BUDGET_SMARTREP_BUDGETDETAIL / BUDGET_SMARTREP_ACTUALDETAIL) — not a
+    /// stored-procedure call.
+    /// </summary>
     public async Task<ISet<(long MapId, string ProjectCode)>?> GetFileScopedProjectKeysAsync(
         IReadOnlyCollection<long>? scopeMapIds, CancellationToken ct = default)
     {
@@ -246,8 +258,10 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
         return keys;
     }
 
-    // The stored proc returns (BUDGET_TYPE, PROJECT_CODE, PROJECT_NAME) — no MAP_ID column.
-    // mapId is supplied from the calling parameter so the domain entity stays complete.
+    /// <summary>
+    /// The stored proc returns (BUDGET_TYPE, PROJECT_CODE, PROJECT_NAME) — no MAP_ID column.
+    /// mapId is supplied from the calling parameter so the domain entity stays complete.
+    /// </summary>
     private static BudgetProject MapRow(DataRow row, long mapId)
     {
         var projectCode = (string)row["PROJECT_CODE"];
@@ -268,8 +282,6 @@ public sealed class OracleBudgetProjectRepository : IBudgetProjectRepository
             ProjectName = projectName,
         };
     }
-
-    // ── Oracle helpers (pattern: OracleBudgetAccountRepository / ConsolReportRepositoryBase) ──
 
     private DataTable CallRefCursor(string procedureName, Dictionary<string, object?> parameters)
     {

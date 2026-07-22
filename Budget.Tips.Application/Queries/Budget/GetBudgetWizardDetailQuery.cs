@@ -27,31 +27,30 @@ public sealed class GetBudgetWizardDetailHandler
         _deptRepo = deptRepo;
     }
 
+    /// <summary>
+    /// BudgetType is derived from ProjectCode directly ("BAU" ⇒ BAU, else Project) rather than a
+    /// master-table join — most FORECASTDETAIL rows are orphans with no project-master match (L5,
+    /// CLAUDE.md §6.4/§7.1).
+    /// </summary>
     public async Task<BudgetWizardDetailVm> Handle(
         GetBudgetWizardDetailQuery request, CancellationToken ct)
     {
-        // ── 1. Load three RefCursor result sets ────────────────────────────
         var detail = await _repo.LoadDetailAsync(
             request.MapId, request.ProjectCode, request.PeriodYear, ct);
 
-        // ── 2. Resolve department info ─────────────────────────────────────
         // IBudgetDepartmentRepository only has GetAllActiveAsync; filter by MapId.
         var allDepts    = await _deptRepo.GetAllActiveAsync(ct);
         var dept        = allDepts.FirstOrDefault(d => d.MapId == request.MapId);
         var deptName    = dept?.DepartmentName ?? string.Empty;
         var deptCodes   = (IReadOnlyList<string>)(dept?.CurrentDeptCodes ?? Array.Empty<string>());
 
-        // ── 3. Active dept code string ─────────────────────────────────────
         var currentDeptCode = await _repo.GetCurrentDeptCodeAsync(request.MapId, ct);
 
-        // ── 4. Derive budget type and project name ─────────────────────────
-        // BUDGET_TYPE is derived from PROJECT_CODE: "BAU" ⇒ BAU, else Project (L5 / CLAUDE.md §6.4)
         var budgetType  = request.ProjectCode == "BAU" ? "BAU" : "Project";
         var projectName = budgetType != "BAU"
             ? await _repo.GetProjectNameAsync(deptCodes, request.ProjectCode, ct)
             : null;
 
-        // ── 5. Build ViewModel ────────────────────────────────────────────
         return new BudgetWizardDetailVm
         {
             mapId           = request.MapId,

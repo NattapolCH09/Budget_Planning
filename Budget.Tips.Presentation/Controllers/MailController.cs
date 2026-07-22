@@ -39,6 +39,8 @@ public sealed class MailController : Controller
         _logger       = logger;
     }
 
+    #region SMTP Settings & Test Send
+
     [HttpGet("/Settings/Mail")]
     public IActionResult Index()
     {
@@ -56,6 +58,10 @@ public sealed class MailController : Controller
         return View(vm);
     }
 
+    /// <summary>
+    /// Mirrors SmtpEmailSender's own no-op gate so the admin gets an explicit reason instead
+    /// of a silent "sent" that never actually delivered anything.
+    /// </summary>
     [HttpPost("/Settings/Mail/SendTest")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SendTest(string to, CancellationToken ct)
@@ -66,8 +72,6 @@ public sealed class MailController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        // Mirrors SmtpEmailSender's own no-op gate so the admin gets an explicit reason
-        // instead of a silent "sent" that never actually delivered anything.
         if (!_mailOptions.Enabled)
         {
             TempData["Warning"] = "Mail ปิดอยู่ (Mail:Enabled=false) — ไม่ได้ส่ง";
@@ -96,7 +100,9 @@ public sealed class MailController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    // ── Phase 2: admin editor for templates + per-department recipients ────────────────────
+    #endregion
+
+    #region Admin Editor — Templates & Recipients
 
     [HttpGet("/Settings/Mail/Data")]
     public async Task<IActionResult> Data(CancellationToken ct)
@@ -192,4 +198,6 @@ public sealed class MailController : Controller
         catch (ArgumentException ex)         { return BadRequest(new { error = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new   { error = ex.Message }); }
     }
+
+    #endregion
 }

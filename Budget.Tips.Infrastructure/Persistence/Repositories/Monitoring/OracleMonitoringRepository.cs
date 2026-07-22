@@ -38,9 +38,7 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
         _appLogger = appLogger;
     }
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Activity Log — UNION across *_LOG tables (queried independently)
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Activity Log — UNION across *_LOG tables (queried independently)
 
     public async Task<PagedResult<ActivityLogEntryVm>> GetActivityLogAsync(
         string?   module,
@@ -69,7 +67,6 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             if (Include("DEPARTMENT")) all.AddRange(QueryDepartmentLog(conn));
             if (Include("ACCOUNT"))    all.AddRange(QueryAccountLog(conn));
 
-            // C#-side filtering
             IEnumerable<ActivityLogEntryVm> filtered = all;
 
             if (!string.IsNullOrWhiteSpace(user))
@@ -109,6 +106,9 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
                 ChangedBy:     r.IsNull("UPDATE_BY") ? null : r.Field<string>("UPDATE_BY"),
                 Detail:        null));
 
+    /// <summary>
+    /// ROLEDEPT_LOG.USER_NAME column stores USER_ID (legacy naming).
+    /// </summary>
     private IEnumerable<ActivityLogEntryVm> QueryRoleDeptLog(OracleConnection conn) =>
         TryQueryLog(conn,
             sql: "SELECT USER_NAME, DEPARTMENT_CODE, ACTION_TYPE, EFFECTIVE_DATE, UPDATE_BY " +
@@ -117,7 +117,6 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
                 Module:        "ROLEDEPT",
                 ActionType:    r.Field<string>("ACTION_TYPE") ?? "?",
                 EffectiveDate: r.Field<DateTime>("EFFECTIVE_DATE"),
-                // ROLEDEPT_LOG.USER_NAME column stores USER_ID (legacy naming).
                 EntityKey:     r.IsNull("USER_NAME") ? null : r.Field<string>("USER_NAME"),
                 ChangedBy:     r.IsNull("UPDATE_BY") ? null : r.Field<string>("UPDATE_BY"),
                 Detail:        r.IsNull("DEPARTMENT_CODE")
@@ -196,10 +195,9 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             return new List<ActivityLogEntryVm>();
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Upload / Export Log
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Upload / Export Log
 
     public async Task<PagedResult<UploadExportEntryVm>> GetUploadExportLogAsync(
         string?   kind,
@@ -245,6 +243,9 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
         }, ct);
     }
 
+    /// <summary>
+    /// FILE_INFO has no USER_ID column.
+    /// </summary>
     private List<UploadExportEntryVm> QueryFileInfo(OracleConnection conn) =>
         TryQueryUploadExport(conn,
             sql: @"SELECT FILE_NAME, TYPE_CODE, COUNT_DATA, SUM_AMOUNT,
@@ -254,7 +255,7 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             map: r => new UploadExportEntryVm(
                 EffectiveDate: r.IsNull("EFFECTIVE_DATE") ? DateTime.MinValue : r.Field<DateTime>("EFFECTIVE_DATE"),
                 Kind:          "Upload",
-                UserId:        null,                  // FILE_INFO has no USER_ID column
+                UserId:        null,
                 TypeCode:      r.IsNull("TYPE_CODE") ? null : r.Field<string>("TYPE_CODE"),
                 FileName:      r.IsNull("FILE_NAME") ? null : r.Field<string>("FILE_NAME"),
                 Detail:        r.IsNull("COUNT_DATA") ? null : $"rows={Convert.ToInt64(r["COUNT_DATA"])}"));
@@ -330,10 +331,9 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             return new List<UploadExportEntryVm>();
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Workflow Stats — BUDGET_SMARTREP_BUDGET_REQUEST
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Workflow Stats — BUDGET_SMARTREP_BUDGET_REQUEST
 
     public async Task<WorkflowStatsVm> GetWorkflowStatsAsync(
         int recentLimit = 20, CancellationToken ct = default)
@@ -343,7 +343,6 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
             using var conn = new OracleConnection(_connectionString);
             conn.Open();
 
-            // 1. Counts by STATUS
             var counts = new List<WorkflowStatusCountVm>();
             var countsSw = Stopwatch.StartNew();
             try
@@ -372,7 +371,6 @@ public sealed class OracleMonitoringRepository : IMonitoringRepository
                 _appLogger.DbError(nameof(OracleMonitoringRepository), "SELECT BUDGET_REQUEST (status counts)", null, ex);
             }
 
-            // 2. Recent N rows
             var recent = new List<RecentRequestVm>();
             var recentSw = Stopwatch.StartNew();
             try
@@ -420,10 +418,9 @@ WHERE ROWNUM <= :lim", conn)
             };
         }, ct);
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Oracle ping
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Oracle ping
 
     public async Task<(bool ok, long latencyMs, string? error)> PingAsync(
         CancellationToken ct = default)
@@ -454,4 +451,5 @@ WHERE ROWNUM <= :lim", conn)
             }
         }, ct);
     }
+    #endregion
 }

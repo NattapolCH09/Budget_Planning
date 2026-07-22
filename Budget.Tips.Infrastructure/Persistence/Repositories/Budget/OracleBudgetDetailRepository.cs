@@ -26,9 +26,11 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
 
     private const string BRAIN_ACCOUNT_CODE = "60207001";
 
-    // The 4 fixed brain contract-type groups. MUST stay in sync with
-    // `brainContractTypes` in wwwroot/js/pages/budget/wizard.js — the wizard persists
-    // each brain line's group name into REQUEST_DETAIL.CONTRACT_TYPE.
+    /// <summary>
+    /// The 4 fixed brain contract-type groups. MUST stay in sync with
+    /// <c>brainContractTypes</c> in wwwroot/js/pages/budget/wizard.js — the wizard persists
+    /// each brain line's group name into REQUEST_DETAIL.CONTRACT_TYPE.
+    /// </summary>
     private static readonly string[] FixedBrainContractTypes =
     {
         "ค่าเช่าบริการระบบงาน, อุปกรณ์คอมพิวเตอร์, เครือข่ายและค่าติดตั้ง",
@@ -69,19 +71,16 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         _appLogger         = appLogger;
     }
 
-    // ── GetDetailAsync ───────────────────────────────────────────
     public async Task<BudgetDetailVm?> GetDetailAsync(Guid id, CancellationToken ct = default)
     {
         var requestId = BudgetIdEncoder.ToRequestId(id);
 
-        // 1. Header
         var header = await LoadHeaderAsync(requestId, ct);
         if (header is null) return null;
 
-        // 2. Saved REQUEST_DETAIL lines
         var lines = await LoadLinesAsync(requestId, ct);
 
-        // 3. Oracle Budget/Actual baseline (best-effort — non-fatal if unavailable)
+        // Oracle Budget/Actual baseline (best-effort — non-fatal if unavailable)
         IReadOnlyList<BudgetWizardMainRow>  mainRows  = Array.Empty<BudgetWizardMainRow>();
         IReadOnlyList<BudgetWizardBrainRow> brainRows = Array.Empty<BudgetWizardBrainRow>();
         IReadOnlyList<BudgetWizardAssetRow> assetRows = Array.Empty<BudgetWizardAssetRow>();
@@ -100,17 +99,14 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 requestId);
         }
 
-        // 4. Comments
         var comments = await LoadCommentsAsync(requestId, ct);
 
-        // 5. Account master — filtered by dept so hidden accounts are excluded from the OPEX table.
+        // Account master — filtered by dept so hidden accounts are excluded from the OPEX table.
         var accounts     = _accountVisibility.Filter(await _accountRepo.GetAllAsync(ct), header.MapId);
         var accountNames = accounts.ToDictionary(a => a.Code, a => a.NameTh);
 
-        // 6. History
         var activities = await LoadHistoryAsync(requestId, accountNames, ct);
 
-        // 7. Build tables
         var opexTable  = BuildOpexTable(header.FiscalYear, accounts, lines, mainRows);
         var (brainTable, brainCards, brainMonthlyActual) =
             BuildBrainTableFromOracle(header.FiscalYear, brainRows, mainRows, lines);
@@ -154,10 +150,11 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         };
     }
 
-    // ── AddCommentAsync ──────────────────────────────────────────
-    // NOTE: ATTACHMENT_PATH column required — DBA must run the following before deploying:
-    //   ALTER TABLE BUDGET_SMARTREP_REQ_COMMENT ADD (ATTACHMENT_PATH VARCHAR2(500));
-    // The INSERT will fail at runtime if the column does not exist.
+    /// <summary>
+    /// Requires the ATTACHMENT_PATH column on BUDGET_SMARTREP_REQ_COMMENT — the DBA must run
+    /// <c>ALTER TABLE BUDGET_SMARTREP_REQ_COMMENT ADD (ATTACHMENT_PATH VARCHAR2(500));</c>
+    /// before deploying. The INSERT below fails at runtime if the column does not exist.
+    /// </summary>
     public async Task AddCommentAsync(
         long    requestId,
         string  text,
@@ -203,7 +200,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         }
     }
 
-    // ── GetStatusAsync ───────────────────────────────────────────
     public async Task<string?> GetStatusAsync(long requestId, CancellationToken ct = default)
     {
         const string sql = @"
@@ -236,7 +232,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         }
     }
 
-    // ── UpdateStatusAsync ────────────────────────────────────────
     public async Task UpdateStatusAsync(
         long    requestId,
         string  fromStatus,
@@ -308,10 +303,11 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         }
     }
 
-    // ── GetPreviousStatusAsync ───────────────────────────────────
-    // The latest history row is the transition INTO the current status, so its FROM_STATUS
-    // is the status the request held before now. SEQ_BT_HISTORY is monotonic → ORDER BY
-    // HISTORY_ID DESC is a reliable "most recent" even within the same SYSDATE second.
+    /// <summary>
+    /// The latest history row is the transition INTO the current status, so its FROM_STATUS
+    /// is the status the request held before now. SEQ_BT_HISTORY is monotonic → ORDER BY
+    /// HISTORY_ID DESC is a reliable "most recent" even within the same SYSDATE second.
+    /// </summary>
     public async Task<string?> GetPreviousStatusAsync(long requestId, CancellationToken ct = default)
     {
         const string sql = @"
@@ -342,10 +338,11 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         }
     }
 
-    // ── RejectAndRevertAsync ─────────────────────────────────────
-    // STATUS column ← revertToStatus (the prior status); REQ_HISTORY.TO_STATUS ← rejectedStatus
-    // ("Rejected"). Decoupled on purpose so history shows the reject while the request continues
-    // from where it was. Both writes share one transaction. CK_BSR_HIS_TO_STS allows "Rejected".
+    /// <summary>
+    /// STATUS column ← revertToStatus (the prior status); REQ_HISTORY.TO_STATUS ← rejectedStatus
+    /// ("Rejected"). Decoupled on purpose so history shows the reject while the request continues
+    /// from where it was. Both writes share one transaction. CK_BSR_HIS_TO_STS allows "Rejected".
+    /// </summary>
     public async Task RejectAndRevertAsync(
         long    requestId,
         string  fromStatus,
@@ -415,17 +412,17 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         }
     }
 
-    // ── GetRollForwardForecastAsync ──────────────────────────────
-    // NOTE: reads BUDGET_SMARTREP_FORECASTDETAIL directly (no stored proc).
-    // Y1 ← FORECAST_TYPE=2, PERIOD_YEAR=fiscalYear+1
-    // Y2 ← FORECAST_TYPE=3, PERIOD_YEAR=fiscalYear+2
+    /// <summary>
+    /// Reads BUDGET_SMARTREP_FORECASTDETAIL directly (no stored proc).
+    /// Y1 ← FORECAST_TYPE=2, PERIOD_YEAR=fiscalYear+1; Y2 ← FORECAST_TYPE=3, PERIOD_YEAR=fiscalYear+2.
+    /// </summary>
     public async Task<List<RollForwardRowDto>> GetRollForwardForecastAsync(
         long   mapId,
         string projectCode,
         int    fiscalYear,
         CancellationToken ct = default)
     {
-        // Step A — resolve mapId → DEPT_CODE list
+        // Resolve mapId → DEPT_CODE list
         var deptCodes = new List<string>();
         const string deptSql = @"
             SELECT DEPT_CODE
@@ -457,7 +454,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         if (deptCodes.Count == 0)
             return new List<RollForwardRowDto>();
 
-        // Step B — query FORECASTDETAIL for Y1 (FT=2) and Y2 (FT=3)
         var inParams = string.Join(", ", deptCodes.Select((_, i) => $":dc{i}"));
         var forecastSql = $@"
             SELECT ACCOUNT_CODE,
@@ -514,18 +510,23 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         return result;
     }
 
-    // ── PromoteToForecastDetailAsync ─────────────────────────────
-    // Step 1 — get next FILE_ID + FILE_SEQ via SELCET_MAX_SEQ
-    //          (typo "SELCET" is intentional — matches the Oracle PKG exactly)
-    // Step 2 — archive previous FILE_INFO rows for this request (CURRENT_FLAG=0)
-    // Step 3 — read row count + total forecast from REQUEST_DETAIL, INSERT new FILE_INFO
-    // Step 4 — call SP_CONFIRM_BUDGET_REQUEST to promote lines into FORECASTDETAIL
+    /// <summary>
+    /// Promotes approved REQUEST_DETAIL lines into FORECASTDETAIL in 4 steps.
+    /// </summary>
+    /// <remarks>
+    /// Step 1 — get next FILE_ID + FILE_SEQ via SELCET_MAX_SEQ (typo "SELCET" is intentional —
+    /// matches the Oracle PKG exactly, do not "fix" it).
+    /// Step 2 — archive previous FILE_INFO rows for this request (CURRENT_FLAG=0).
+    /// Step 3 — read row count + total forecast from REQUEST_DETAIL, INSERT new FILE_INFO.
+    /// Step 4 — call SP_CONFIRM_BUDGET_REQUEST to promote lines into FORECASTDETAIL.
+    /// </remarks>
     public async Task<int> PromoteToForecastDetailAsync(
         long   requestId,
         string confirmedBy,
         CancellationToken ct = default)
     {
-        // ── Step 1: SELCET_MAX_SEQ ───────────────────────────────
+        #region Step 1: SELCET_MAX_SEQ
+
         long fileId, fileSeq;
         {
             var sw = Stopwatch.StartNew();
@@ -562,7 +563,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }
         }
 
-        // ── Step 2: archive previous FILE_INFO rows ──────────────
+        #endregion
+
+        #region Step 2: archive previous FILE_INFO rows
+
         const string archiveSql = @"
             UPDATE BUDGET_SMARTREP_FILE_INFO
             SET    CURRENT_FLAG     = 0,
@@ -590,7 +594,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }
         }
 
-        // ── Step 3: read meta + INSERT new FILE_INFO ─────────────
+        #endregion
+
+        #region Step 3: read meta + INSERT new FILE_INFO
+
         const string metaSql = @"
             SELECT COUNT(*), NVL(SUM(FORECAST_AMOUNT), 0)
             FROM   BUDGET_SMARTREP_REQUEST_DETAIL
@@ -651,7 +658,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }
         }
 
-        // ── Step 4: SP_CONFIRM_BUDGET_REQUEST ────────────────────
+        #endregion
+
+        #region Step 4: SP_CONFIRM_BUDGET_REQUEST
+
         int rowsMerged;
         {
             var sw = Stopwatch.StartNew();
@@ -684,6 +694,8 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }
         }
 
+        #endregion
+
         if (rowsMerged < 0)
             throw new InvalidOperationException(
                 $"SP_CONFIRM_BUDGET_REQUEST returned error code {rowsMerged} " +
@@ -697,7 +709,8 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         return rowsMerged;
     }
 
-    // ── Private: DB loaders ──────────────────────────────────────
+    #region Private: DB loaders
+
     private sealed record HeaderRow(
         long      RequestId,
         long      MapId,
@@ -782,9 +795,11 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         string?  ContractType = null,
         int      ItemQty      = 1);
 
+    /// <summary>
+    /// NVL(ITEM_QTY, 1): legacy rows have NULL; defaults to 1 to match wizard sub-row semantics.
+    /// </summary>
     private async Task<List<LineRow>> LoadLinesAsync(long requestId, CancellationToken ct)
     {
-        // NVL(ITEM_QTY, 1): legacy rows have NULL; defaults to 1 to match wizard sub-row semantics.
         const string sql = @"
             SELECT ACCOUNT_CODE, PERIOD_MONTH, FORECAST_TYPE, FORECAST_AMOUNT, ITEM_NAME, CONTRACT_TYPE, NVL(ITEM_QTY, 1)
             FROM   BUDGET_SMARTREP_REQUEST_DETAIL
@@ -837,7 +852,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             WHERE  REQUEST_ID = :rid AND IS_DELETED = 0
             ORDER  BY CREATED_AT";
 
-        // Step 1 — Read all rows, keeping raw CREATED_BY for AD lookup
+        // Read all rows, keeping raw CREATED_BY for AD lookup
         var rawRows = new List<RawCommentRow>();
         var sw = Stopwatch.StartNew();
         try
@@ -872,7 +887,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             throw;
         }
 
-        // Step 2 — Batch-resolve unique authors' departments (at most 1 AD call per unique author)
+        // Batch-resolve unique authors' departments (at most 1 AD call per unique author)
         var uniqueAuthors = rawRows
             .Where(r => !string.IsNullOrWhiteSpace(r.RawAuthor))
             .Select(r => r.RawAuthor)
@@ -886,7 +901,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             deptMap[raw] = tip?.Department ?? "";
         }
 
-        // Step 3 — Map to view models
         var avatarClasses = new[] { "av-blue", "av-green", "av-orange", "av-purple", "av-teal" };
         var list = new List<BudgetCommentVm>(rawRows.Count);
         for (int i = 0; i < rawRows.Count; i++)
@@ -1035,25 +1049,29 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         return list;
     }
 
-    // ── Private: Table builders ──────────────────────────────────
+    #endregion
+
+    #region Private: Table builders
+
+    /// <summary>
+    /// CurrentYear in the returned <see cref="BudgetTableData"/> holds FT0/Y0 data = the FY-1 year
+    /// (Detail.cshtml renders CurrentYear (CURRENT) / +1 / +2 / +3 → FY-1 / FY / FY+1 / FY+2).
+    /// </summary>
     private BudgetTableData BuildOpexTable(
         int                              fiscalYear,
         IReadOnlyList<BudgetAccount>     accounts,
         List<LineRow>                    lines,
         IReadOnlyList<BudgetWizardMainRow> mainRows)
     {
-        // Index Oracle baseline by (accountCode, periodMonth)
         var baseIdx = mainRows
             .GroupBy(r => (r.AccountCode, r.PeriodMonth))
             .ToDictionary(g => g.Key, g => g.First());
 
-        // Index saved lines by (accountCode, periodMonth, forecastType)
         var lineIdx = lines
             .Where(l => l.AccountCode != BRAIN_ACCOUNT_CODE)
             .GroupBy(l => (l.AccountCode, l.PeriodMonth, l.ForecastType))
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
 
-        // Group accounts by Group field
         var sections = accounts
             .Where(a => a.Code != BRAIN_ACCOUNT_CODE)
             .GroupBy(a => a.Group)
@@ -1087,7 +1105,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                         subRows);
                 }).ToList();
 
-                // Section subtotal
                 var sub = items.Aggregate(
                     new BudgetRowValues(0, 0, 0, 0, true, 0, 0, 0),
                     (s, i) => new BudgetRowValues(
@@ -1101,7 +1118,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 return new BudgetTableSection(grp.Key, grp.Key, $"รวม {grp.Key}", items, sub);
             }).ToList();
 
-        // Footer totals
         var footer = sections.Aggregate(
             new BudgetRowValues(0, 0, 0, 0, true, 0, 0, 0),
             (s, sec) => new BudgetRowValues(
@@ -1113,8 +1129,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 s.Budget2 + sec.SubtotalValues.Budget2,
                 s.Budget3 + sec.SubtotalValues.Budget3));
 
-        // CurrentYear holds FT0/Y0 data = the FY-1 year (Detail.cshtml renders
-        // CurrentYear (CURRENT) / +1 / +2 / +3 → FY-1 / FY / FY+1 / FY+2).
         return new BudgetTableData(fiscalYear - 1, sections,
             new BudgetTableFooter("Total", footer));
     }
@@ -1138,15 +1152,16 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             .ToArray();
         var totalActual = monthlyActual.Sum();
 
-        // Check for per-item ITEM_NAME lines in REQUEST_DETAIL for brain account
         var brainLines        = lines.Where(l => l.AccountCode == BRAIN_ACCOUNT_CODE).ToList();
         var hasBrainItemNames = brainLines.Any(l => !string.IsNullOrWhiteSpace(l.ItemName));
 
-        // Normalizes a raw CONTRACT_TYPE value — from either a saved REQUEST_DETAIL line or
-        // the Oracle CONTRACTDETAIL baseline — to one of the 4 fixed brain groups. Unmatched/
-        // NULL/blank falls into the FIRST group, identical to the Create/Edit wizard's Pass-3
-        // fallback (brainContractTypes[0]), so Detail and the editor always group the same way.
-        // No separate "อื่น ๆ" bucket. The 4 names MUST match wizard.js `brainContractTypes`.
+        /// <summary>
+        /// Normalizes a raw CONTRACT_TYPE value — from either a saved REQUEST_DETAIL line or the
+        /// Oracle CONTRACTDETAIL baseline — to one of the 4 fixed brain groups. Unmatched/NULL/blank
+        /// falls into the FIRST group, identical to the Create/Edit wizard's Pass-3 fallback
+        /// (brainContractTypes[0]), so Detail and the editor always group the same way. No separate
+        /// "อื่น ๆ" bucket. The 4 names MUST match wizard.js `brainContractTypes`.
+        /// </summary>
         string NormalizeCt(string? ct)
         {
             var t = (ct ?? "").Trim();
@@ -1157,10 +1172,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
 
         if (hasBrainItemNames)
         {
-            // ── Saved per-item path: REQUEST_DETAIL brain lines carry ITEM_NAME ──
-            // Each brain line now persists its CONTRACT_TYPE (the fixed CT-group name set
-            // by the wizard), so we group directly by it — no ITEM_NAME → sub-type guessing.
-            // Exactly the 4 fixed contract types are shown (mirrors Create Step 2).
+            // Saved per-item path: REQUEST_DETAIL brain lines carry ITEM_NAME. Each brain line
+            // now persists its CONTRACT_TYPE (the fixed CT-group name set by the wizard), so we
+            // group directly by it — no ITEM_NAME → sub-type guessing. Exactly the 4 fixed
+            // contract types are shown (mirrors Create Step 2).
             var linesByCt = brainLines
                 .GroupBy(l => NormalizeCt(l.ContractType))
                 .ToDictionary(g => g.Key, g => g.ToList());
@@ -1175,7 +1190,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                     ? ls : new List<LineRow>();
                 var sectionCatKey = "brain_" + contractType.Replace(" ", "_").Replace("/", "_");
 
-                // One item per ITEM_NAME within this contract type.
                 var items = ctLines.GroupBy(l => l.ItemName ?? "").Select((grp, idx) =>
                 {
                     var itemName  = grp.Key;
@@ -1332,7 +1346,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             IReadOnlyList<BudgetWizardMainRow>   mainRows,
             IReadOnlyList<BudgetWizardAssetRow>  assetRows)
     {
-        // Index Oracle main-grid baseline by (accountCode, periodMonth) for actuals
         var mainIdx = mainRows
             .GroupBy(r => (r.AccountCode, r.PeriodMonth))
             .ToDictionary(g => g.Key, g => g.First());
@@ -1350,7 +1363,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
 
         foreach (var acc in assetAccounts)
         {
-            // Per-month actual from Oracle main grid
             var monthlyActual = Enumerable.Range(1, 12).Select(m =>
             {
                 mainIdx.TryGetValue((acc.Code, m), out var r);
@@ -1358,11 +1370,9 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }).ToArray();
             var totActual = monthlyActual.Sum();
 
-            // Total BUDGET_Y0 for this asset account from Oracle BUDGETDETAIL
             var totBudget = Enumerable.Range(1, 12)
                 .Sum(m => mainIdx.TryGetValue((acc.Code, m), out var r) ? r.BudgetY0 : 0m);
 
-            // Oracle ASSETDETAIL rows for this account (have individual item names)
             var accAssetRows = assetRows.Where(r => r.AccountCode == acc.Code).ToList();
 
             List<BudgetTableItem> items;
@@ -1374,8 +1384,8 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
 
             if (hasItemNames)
             {
-                // ── New per-item path: item names stored in REQUEST_DETAIL ──
-                // Each distinct ITEM_NAME → one BudgetTableItem with its own f0/f1/f2/f3 per month.
+                // New per-item path: item names stored in REQUEST_DETAIL. Each distinct ITEM_NAME
+                // → one BudgetTableItem with its own f0/f1/f2/f3 per month.
                 var itemGroups = accLines
                     .GroupBy(l => l.ItemName ?? "")
                     .ToList();
@@ -1422,10 +1432,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }
             else if (accAssetRows.Any())
             {
-                // ── Oracle path (backward compat): one item per AssetSubType ──
-                // f0 (FORECAST current year) comes from REQUEST_DETAIL aggregated on the first item,
-                // mirroring old loadEditLines() behavior in wizard.js.
-                // f1/f2/f3 (BUDGET future years) come from Oracle ASSETDETAIL per-item.
+                // Oracle path (backward compat): one item per AssetSubType. f0 (FORECAST current
+                // year) comes from REQUEST_DETAIL aggregated on the first item, mirroring old
+                // loadEditLines() behavior in wizard.js. f1/f2/f3 (BUDGET future years) come from
+                // Oracle ASSETDETAIL per-item.
                 var reqF0Total = accLines.Where(l => l.ForecastType == 0).Sum(l => l.Amount);
                 var reqF0ByMonth = Enumerable.Range(1, 12).ToDictionary(
                     m => m,
@@ -1472,7 +1482,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             }
             else
             {
-                // ── Fallback: no Oracle asset data — show REQUEST_DETAIL aggregated by month ──
+                // Fallback: no Oracle asset data — show REQUEST_DETAIL aggregated by month
                 var monthRows = Enumerable.Range(1, 12).Select(month =>
                 {
                     var f0 = accLines.Where(l => l.PeriodMonth == month && l.ForecastType == 0).Sum(l => l.Amount);
@@ -1530,7 +1540,10 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                     new BudgetTableFooter("TOTAL", footerValues)), cards);
     }
 
-    // ── Static helpers ───────────────────────────────────────────
+    #endregion
+
+    #region Static helpers
+
     private static string GetFileIcon(string fileName) =>
         Path.GetExtension(fileName).ToLowerInvariant() switch
         {
@@ -1541,9 +1554,9 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             _                          => "fa-file"
         };
 
+    /// <summary>Files are stored as "{guid32chars}_{originalName}" — strips the GUID prefix.</summary>
     private static string GetDisplayFileName(string storedName)
     {
-        // Files are stored as "{guid32chars}_{originalName}" — strip the guid prefix
         var idx = storedName.IndexOf('_');
         return idx >= 0 && idx < 36 ? storedName[(idx + 1)..] : storedName;
     }
@@ -1579,8 +1592,6 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
         _             => s,
     };
 
-    // Removed private ParseStatus — all callers use BudgetRequestStatusOracle.FromDbString.
-
     private static IReadOnlyDictionary<string, BudgetDataHintVm> BuildDataHints() =>
         new Dictionary<string, BudgetDataHintVm>(StringComparer.OrdinalIgnoreCase)
         {
@@ -1588,12 +1599,13 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             ["pending"]     = new("⏳",  "รอตรวจสอบ — ไม่สามารถแก้ไขได้ขณะนี้"),
             ["revise"]      = new("🔄",  "ขอแก้ไข — รอผู้ตรวจสอบพิจารณา"),
             ["fail"]        = new("❌",  "ไม่ผ่าน — กรุณาแก้ไขและส่งใหม่"),
-            // "editing" hint removed per request — no data-hint shown for the Editing status.
+            // No data-hint for the Editing status (intentional).
             ["confirmed"]   = new("🎯",  "ยืนยันและใช้งานแล้ว"),
             ["cancelled"]   = new("🚫",  "ถูกยกเลิกแล้ว"),
-            // legacy / obsolete
             ["waitapprove"] = new("⏳",  "รออนุมัติระดับสูงขึ้น"),
             ["approved"]    = new("✅",  "ผ่านการอนุมัติแล้ว"),
             ["rejected"]    = new("❌",  "ไม่ผ่าน — กรุณาแก้ไขและส่งใหม่"),
         };
+
+    #endregion
 }

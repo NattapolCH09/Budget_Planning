@@ -69,9 +69,14 @@ public sealed class ConsolProjectRequestReportRepository
             _logger.LogInformation("Project(request) Job {JobId}: saved to {Dir}", jobId, outputDir);
         }, ct);
 
+    /// <summary>
+    /// Builds the Consol Project report data for <paramref name="fiscalYear"/>. Department/account/
+    /// project masters and the project asset summary grid are read via the existing (legacy) PKG
+    /// procedures unchanged; budget/actual facts come from the latest approved request snapshot and
+    /// ACTUALDETAIL. Contract/Asset are unused by the Project layout, so empty tables are passed.
+    /// </summary>
     private ConsolReportData BuildReportData(int fiscalYear)
     {
-        // Masters + project asset summary: reuse the existing procs unchanged.
         var projectAssetSummary = CallRefCursor("PKG_BUDGET_SMARTREP_MANAGE.PROJECT_ASSET_SUMMARY",
             new Dictionary<string, object?> { { "p_result", null } });
         var allProject = CallRefCursor("PKG_BUDGET_SMARTREP_MANAGE.GET_ALL_PROJECT",
@@ -85,12 +90,10 @@ public sealed class ConsolProjectRequestReportRepository
         var accMap  = BuildAccMap(allAcc);
         var projMap = BuildProjectNameMap(allProject);
 
-        // Facts from the approved snapshot + ACTUALDETAIL.
         var snapshot   = LoadLatestSnapshot(fiscalYear, BudgetType);
         var budgetData = BuildBudgetData(snapshot, BudgetType, deptMap, projMap, accMap);
         var actualData = BuildActualData(fiscalYear - 1, BudgetType, deptMap, projMap, accMap);
 
-        // Project layout uses ProjectAssetSummary + AllProject; Contract/Asset are unused.
         return new ConsolReportData(
             BauAssetSummary:     new DataTable(),
             AllDept:             allDept,

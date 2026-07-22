@@ -5,8 +5,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Budget.Tips.Infrastructure.Services.Reports;
 
-// NOTE: Single-server, in-process implementation.
-// Replace with a Redis- or database-backed implementation for multi-server deployments.
+/// <summary>
+/// NOTE: Single-server, in-process implementation.
+/// Replace with a Redis- or database-backed implementation for multi-server deployments.
+/// </summary>
 public sealed class InMemoryReportProgressReporter : IReportProgressReporter
 {
     private static readonly TimeSpan JobRetention = TimeSpan.FromHours(2);
@@ -33,11 +35,13 @@ public sealed class InMemoryReportProgressReporter : IReportProgressReporter
         return jobId;
     }
 
+    /// <summary>
+    /// Single background Task writes; reads may see a partially updated state for at most one
+    /// poll cycle — acceptable for a progress indicator.
+    /// </summary>
     public void Update(string jobId, int percent, string currentStep, string status)
     {
         if (!_jobs.TryGetValue(jobId, out var job)) return;
-        // Single background Task writes; reads may see a partially updated state for
-        // at most one poll cycle — acceptable for a progress indicator.
         job.Percent     = percent;
         job.CurrentStep = currentStep;
         job.Status      = status;
@@ -46,10 +50,12 @@ public sealed class InMemoryReportProgressReporter : IReportProgressReporter
     public ReportJobStatus? GetStatus(string jobId)
         => _jobs.TryGetValue(jobId, out var job) ? job : null;
 
+    /// <summary>
+    /// Snapshot the dictionary into a list. Values are mutable but the monitoring view treats
+    /// them as a point-in-time read.
+    /// </summary>
     public IReadOnlyList<ReportJobStatus> GetAllJobs()
     {
-        // Snapshot the dictionary into a list. Values are mutable but the
-        // monitoring view treats them as a point-in-time read.
         TrimOldJobs();
         return _jobs.Values
             .OrderByDescending(j => j.CreatedAt)
@@ -93,7 +99,7 @@ public sealed class InMemoryReportProgressReporter : IReportProgressReporter
         }
     }
 
-    // ── Eviction ───────────────────────────────────────────────────────────────
+    #region Eviction
 
     private void TrimOldJobs()
     {
@@ -118,4 +124,5 @@ public sealed class InMemoryReportProgressReporter : IReportProgressReporter
             }
         }
     }
+    #endregion
 }

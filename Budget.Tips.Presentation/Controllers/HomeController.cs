@@ -36,7 +36,10 @@ public sealed class HomeController : Controller
 
     /// <summary>
     /// Returns all data needed to render the dashboard for the given filter.
-    /// Called on initial page load and on every filter change.
+    /// Called on initial page load and on every filter change. Default fiscal year comes
+    /// from FiscalCalendarOptions. Role scope mirrors BudgetRequestApiController.Overview
+    /// exactly: Drafter → their ROLEDEPT-assigned dept(s) only; Reviewer/Admin → all (null).
+    /// A client-sent mapId must fall within that role scope — out-of-scope yields nothing.
     /// </summary>
     [HttpGet("/api/dashboard/summary")]
     public async Task<IActionResult> GetDashboardSummary(
@@ -47,18 +50,14 @@ public sealed class HomeController : Controller
         [FromQuery] string? status      = null,
         CancellationToken   ct          = default)
     {
-        // Default fiscal year comes from FiscalCalendarOptions (Phase 1: always 2027).
         if (fy <= 0) fy = _fyOpts.DefaultFiscalYear;
 
-        // Role scope mirrors BudgetRequestApiController.Overview exactly:
-        // Drafter → their ROLEDEPT-assigned dept(s) only; Reviewer/Admin → all (null).
         var tm = _testMode.Current;
         IReadOnlyList<long>? roleScope =
             tm.Role == TestRole.Drafter
                 ? (tm.DepartmentMapIds ?? Array.Empty<long>())
                 : null;
 
-        // A client-sent mapId must fall within the role scope; out-of-scope → nothing.
         IReadOnlyList<long>? scope;
         if (mapId.HasValue)
             scope = (roleScope is null || roleScope.Contains(mapId.Value))

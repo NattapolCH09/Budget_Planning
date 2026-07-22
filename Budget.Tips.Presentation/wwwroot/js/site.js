@@ -64,7 +64,7 @@
     }
 
     function runUserSearch(q) {
-        fetch(window.apiUrl('Settings/SearchUsers?q=' + encodeURIComponent(q)))
+        fetch(btApi.users.search() + '?q=' + encodeURIComponent(q))
             .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
             .then(function (items) {
                 userResults.innerHTML = '';
@@ -127,7 +127,6 @@
         try { localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0'); } catch (_) {}
     }
 
-    // Restore persisted state
     try {
         if (localStorage.getItem(STORAGE_KEY) === '1') setCollapsed(true);
     } catch (_) {}

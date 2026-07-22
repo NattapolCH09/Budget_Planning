@@ -39,11 +39,12 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
     protected ConsolRequestReportRepositoryBase(IConfiguration configuration, ILogger logger, IAppLogger appLogger)
         : base(configuration, logger, appLogger) { }
 
-    // ── Snapshot loader ──────────────────────────────────────────────────────
-    // Returns ALL rows of the LATEST approved request per (MAP_ID, PROJECT_CODE) for the FY.
-    // NOTE: a plain ROW_NUMBER()…rn=1 would return one *row* per group; we need the latest
-    // *request's* full row-set, so we rank REQUEST_IDs by their snapshot time and keep all
-    // rows of the winning REQUEST_ID per group.
+    /// <summary>
+    /// Snapshot loader. Returns ALL rows of the LATEST approved request per (MAP_ID, PROJECT_CODE)
+    /// for the FY. NOTE: a plain ROW_NUMBER()…rn=1 would return one *row* per group; we need the
+    /// latest *request's* full row-set, so we rank REQUEST_IDs by their snapshot time and keep all
+    /// rows of the winning REQUEST_ID per group.
+    /// </summary>
     protected DataTable LoadLatestSnapshot(int fiscalYear, string budgetType)
     {
         const string sql = @"
@@ -71,7 +72,7 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         });
     }
 
-    // ── Plain parametrised SELECT → DataTable (input binds only) ───────────────
+    /// <summary>Plain parametrised SELECT → DataTable (input binds only).</summary>
     protected DataTable QuerySelect(string sql, Dictionary<string, object?> binds)
     {
         using var conn = new OracleConnection(_connectionString);
@@ -96,7 +97,8 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         }
     }
 
-    // ── Master lookup dictionaries (from the proc-fetched DataTables) ──────────
+    #region Master lookup dictionaries (from the proc-fetched DataTables)
+
     protected static Dictionary<string, string> BuildDeptNameMap(DataTable allDept) =>
         allDept.AsEnumerable()
             .GroupBy(r => (r["DEPARTMENT_CODE"]?.ToString() ?? "").Trim())
@@ -129,9 +131,13 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
                 (g.First().Table.Columns.Contains("MIS_REP_ALS_CODE")
                     ? g.First()["MIS_REP_ALS_CODE"]?.ToString() ?? "" : "").Trim()));
 
-    // ── Budget DataTable (GET_BUDGET_DATA shape) ──────────────────────────────
-    // Source: ALL latest-snapshot rows (FORECAST_TYPE 0-3). FT0 lands at FY-1's column,
-    // FT1/2/3 at their target years (PERIOD_YEAR copied as-is).
+    #endregion
+
+    /// <summary>
+    /// Builds the Budget DataTable (GET_BUDGET_DATA shape). Source: ALL latest-snapshot rows
+    /// (FORECAST_TYPE 0-3). FT0 lands at FY-1's column, FT1/2/3 at their target years
+    /// (PERIOD_YEAR copied as-is).
+    /// </summary>
     protected DataTable BuildBudgetData(
         DataTable snapshot, string budgetType,
         Dictionary<string, string> deptMap,
@@ -175,9 +181,10 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         return dt;
     }
 
-    // ── Actual DataTable (GET_ACTUAL_DATA shape) ──────────────────────────────
-    // Source: ACTUALDETAIL at PERIOD_YEAR = FY-1. BAU report → PROJECT_CODE = 'BAU';
-    // Project report → PROJECT_CODE <> 'BAU'.
+    /// <summary>
+    /// Builds the Actual DataTable (GET_ACTUAL_DATA shape). Source: ACTUALDETAIL at
+    /// PERIOD_YEAR = FY-1. BAU report → PROJECT_CODE = 'BAU'; Project report → PROJECT_CODE &lt;&gt; 'BAU'.
+    /// </summary>
     protected DataTable BuildActualData(
         int actualYear, string budgetType,
         Dictionary<string, string> deptMap,
@@ -227,10 +234,12 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         return dt;
     }
 
-    // ── Contract DataTable (GET_CONTRACT_DATA shape) ──────────────────────────
-    // Source: brain-account (60207001) snapshot rows with an ITEM_NAME. CONTRACT_TYPE is NULL
-    // on the snapshot (so the contract sheet groups nothing until a discriminator is persisted);
-    // dates / duration / total are not captured on the snapshot, so they are blank.
+    /// <summary>
+    /// Builds the Contract DataTable (GET_CONTRACT_DATA shape). Source: brain-account (60207001)
+    /// snapshot rows with an ITEM_NAME. CONTRACT_TYPE is NULL on the snapshot (so the contract
+    /// sheet groups nothing until a discriminator is persisted); dates / duration / total are not
+    /// captured on the snapshot, so they are blank.
+    /// </summary>
     protected DataTable BuildContractData(DataTable snapshot)
     {
         var dt = NewTable(
@@ -248,7 +257,7 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
             if (item.Length == 0) continue;
 
             var r = dt.NewRow();
-            r["CONTRACT_TYPE"]        = s["CONTRACT_TYPE"] ?? (object)DBNull.Value; // NULL on snapshot
+            r["CONTRACT_TYPE"]        = s["CONTRACT_TYPE"] ?? (object)DBNull.Value;
             r["CONTRACT_SUB_TYPE"]    = item;
             r["DEPARTMENT_CODE"]      = Str(s, "DEPARTMENT_CODE");
             r["PROJECT_CODE"]         = Str(s, "PROJECT_CODE");
@@ -265,9 +274,10 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         return dt;
     }
 
-    // ── Asset DataTable (GET_ASSET_DATA shape) ────────────────────────────────
-    // Source: snapshot rows with an ITEM_NAME whose account is an asset account
-    // (GROUP_TYPE = "ทรัพย์สินทั่วไป"). ASSET_SUB_TYPE = ITEM_NAME.
+    /// <summary>
+    /// Builds the Asset DataTable (GET_ASSET_DATA shape). Source: snapshot rows with an ITEM_NAME
+    /// whose account is an asset account (GROUP_TYPE = "ทรัพย์สินทั่วไป"). ASSET_SUB_TYPE = ITEM_NAME.
+    /// </summary>
     protected DataTable BuildAssetData(DataTable snapshot, Dictionary<string, AccMeta> accMap)
     {
         var dt = NewTable(
@@ -291,7 +301,8 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
         return dt;
     }
 
-    // ── Small helpers ─────────────────────────────────────────────────────────
+    #region Small helpers
+
     private static DataTable NewTable(params (string Name, Type Type)[] cols)
     {
         var dt = new DataTable();
@@ -307,4 +318,6 @@ public abstract class ConsolRequestReportRepositoryBase : ConsolReportRepository
 
     private static decimal Dec(DataRow r, string col) =>
         r.Table.Columns.Contains(col) && r[col] != DBNull.Value && decimal.TryParse(r[col].ToString(), out var v) ? v : 0m;
+
+    #endregion
 }

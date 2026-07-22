@@ -19,6 +19,9 @@ public sealed class MonitoringController : Controller
 
     public MonitoringController(ISender sender) => _sender = sender;
 
+    /// <summary>
+    /// Only the active tab's query runs; the other tabs render placeholders until clicked.
+    /// </summary>
     [HttpGet("/Monitoring")]
     public async Task<IActionResult> Index(
         string?   tab          = null,
@@ -50,8 +53,6 @@ public sealed class MonitoringController : Controller
             PageNumber   = page,
         };
 
-        // Only run the query for the active tab — the other tabs render
-        // placeholders until clicked.
         switch (activeTab)
         {
             case "activity":
@@ -75,26 +76,4 @@ public sealed class MonitoringController : Controller
 
         return View(vm);
     }
-}
-
-// ── Composite view-model ─────────────────────────────────────────────────────
-
-public sealed class MonitoringPageVm
-{
-    public string ActiveTab { get; init; } = "activity";
-
-    // Sticky filter values
-    public string?  FilterUser   { get; init; }
-    public string?  FilterModule { get; init; }
-    public string?  FilterKind   { get; init; }
-    public DateTime? FilterFrom  { get; init; }
-    public DateTime? FilterTo    { get; init; }
-    public int PageSize          { get; init; } = 25;
-    public int PageNumber        { get; init; } = 1;
-
-    // Active-tab payloads (one populated, others null)
-    public PagedResult<ActivityLogEntryVm>?   ActivityLog  { get; set; }
-    public PagedResult<UploadExportEntryVm>?  UploadExport { get; set; }
-    public SystemHealthVm?                    Health       { get; set; }
-    public WorkflowStatsVm?                   Workflow     { get; set; }
 }

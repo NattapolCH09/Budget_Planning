@@ -24,6 +24,14 @@ public sealed class SmtpEmailSender : IEmailSender
         _logger  = logger;
     }
 
+    /// <summary>
+    /// SmtpClient.Timeout applies ONLY to the synchronous Send() — SendMailAsync ignores it
+    /// entirely, so a relay that accepts TCP but never sends the SMTP banner hangs this await
+    /// forever. WaitAsync enforces the same MailOptions.TimeoutMs on the async path. The
+    /// SmtpClient is disposed explicitly in a finally block (not via `using`) so a timed-out
+    /// socket is torn down immediately even though SendMailAsync's underlying task may still
+    /// be unwinding in the background.
+    /// </summary>
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         if (!_options.Enabled || string.IsNullOrWhiteSpace(_options.Host))
@@ -70,9 +78,6 @@ public sealed class SmtpEmailSender : IEmailSender
 
         try
         {
-            // SmtpClient.Timeout applies ONLY to the synchronous Send() — SendMailAsync ignores
-            // it entirely, so a relay that accepts TCP but never sends the SMTP banner hangs this
-            // await forever. WaitAsync enforces the same MailOptions.TimeoutMs on the async path.
             await client.SendMailAsync(mail, ct).WaitAsync(TimeSpan.FromMilliseconds(_options.TimeoutMs), ct);
             _logger.LogInformation(
                 "Mail sent: subject={Subject} to={ToCount} cc={CcCount} bcc={BccCount}",
@@ -97,8 +102,6 @@ public sealed class SmtpEmailSender : IEmailSender
         }
         finally
         {
-            // Explicit dispose (not `using`) so the timed-out socket is torn down immediately
-            // even though SendMailAsync's underlying task may still be unwinding in the background.
             client.Dispose();
         }
     }

@@ -29,10 +29,10 @@ public sealed class GetUserListQueryHandler
     private readonly IUserPermissionRepository _repo;
     public GetUserListQueryHandler(IUserPermissionRepository repo) => _repo = repo;
 
+    /// <summary>Defensive clamping of paging inputs in case the controller didn't.</summary>
     public async Task<PagedResult<UserListItemVm>> Handle(
         GetUserListQuery q, CancellationToken ct)
     {
-        // Defensive clamping in case the controller didn't.
         var page     = q.PageNumber < 1 ? 1 : q.PageNumber;
         var pageSize = q.PageSize  switch
         {

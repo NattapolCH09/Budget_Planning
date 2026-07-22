@@ -27,10 +27,12 @@ public sealed class OracleProjectManagementRepository : IProjectManagementReposi
     private const string DefaultBudgetType = "Project";
 
     private readonly string _connectionString;
-    // Imported/web-app data floor (config key BudgetBaseline:FileIdMain, shared with
-    // OracleBudgetProjectRepository) — see GetByMapAndYearAsync. Legacy projects with
-    // FILE_ID below this (and no existing request) are excluded from the manage-project modal
-    // so it matches the Budget Overview's file scoping.
+    /// <summary>
+    /// Imported/web-app data floor (config key BudgetBaseline:FileIdMain, shared with
+    /// OracleBudgetProjectRepository) — see GetByMapAndYearAsync. Legacy projects with
+    /// FILE_ID below this (and no existing request) are excluded from the manage-project modal
+    /// so it matches the Budget Overview's file scoping.
+    /// </summary>
     private readonly long _baselineFileIdMin;
     private readonly ILogger<OracleProjectManagementRepository> _logger;
     private readonly IAppLogger _appLogger;
@@ -49,7 +51,7 @@ public sealed class OracleProjectManagementRepository : IProjectManagementReposi
         _appLogger = appLogger;
     }
 
-    // ── Read: all ─────────────────────────────────────────────────────────────
+    #region Read: all
 
     public async Task<IReadOnlyList<ProjectListItemVm>> GetAllAsync(CancellationToken ct = default)
     {
@@ -95,13 +97,15 @@ ORDER  BY p.PROJECT_CODE";
             throw;
         }
     }
+    #endregion
 
-    // ── Read: single ──────────────────────────────────────────────────────────
-
+    #region Read: single
+    /// <summary>
+    /// Resolve MapId via the most-recent DTL row for each DEPT_CODE.
+    /// Oracle 11g: FETCH FIRST n ROWS is not available — use ROWNUM sub-query.
+    /// </summary>
     public async Task<ProjectDetailVm?> GetByCodeAsync(string projectCode, CancellationToken ct = default)
     {
-        // Resolve MapId via the most-recent DTL row for each DEPT_CODE.
-        // Oracle 11g: FETCH FIRST n ROWS is not available — use ROWNUM sub-query.
         const string sql = @"
 SELECT p.PROJECT_CODE,
        p.DEPARTMENT_CODE,
@@ -173,8 +177,9 @@ ORDER  BY p.DEPARTMENT_CODE";
             throw;
         }
     }
+    #endregion
 
-    // ── Read: audit log ───────────────────────────────────────────────────────
+    #region Read: audit log
 
     /// <inheritdoc/>
     /// <remarks>
@@ -239,9 +244,6 @@ ORDER  BY EFFECTIVE_DATE DESC";
         }
         catch (OracleException oex) when (oex.Number == 904) // ORA-00904: invalid column
         {
-            // PROJECT_LOG column names differ from the inferred schema.
-            // Return empty rather than crashing the detail page.
-            // TODO: verify actual column names against the trigger body and fix this SQL.
             _logger.LogWarning(oex,
                 "GetLogAsync: column name mismatch in BUDGET_SMARTREP_PROJECT_LOG. " +
                 "Returning empty log. Verify trigger body and update the SQL. ORA={Ora}",
@@ -255,8 +257,9 @@ ORDER  BY EFFECTIVE_DATE DESC";
             return Array.Empty<ProjectLogEntryVm>(); // log errors are non-fatal
         }
     }
+    #endregion
 
-    // ── Write: resolve MapId → current DeptCode ───────────────────────────────
+    #region Write: resolve MapId → current DeptCode
 
     /// <summary>
     /// Resolve a MAP_ID to its current active DEPT_CODE.
@@ -297,9 +300,14 @@ WHERE  ROWNUM = 1";
 
         return (string)result;
     }
+    #endregion
 
-    // ── Auto-code create + manage list (SP_CREATE_PROJECT_WEBAPP) ─────────────
-
+    #region Auto-code create + manage list (SP_CREATE_PROJECT_WEBAPP)
+    /// <summary>
+    /// The proc generates the running code, inserts, and COMMITs itself — no C# transaction.
+    /// Bind all six params explicitly (named) so the two DEFAULT params cannot trip positional
+    /// binding.
+    /// </summary>
     public async Task<string> CreateProjectAutoCodeAsync(
         long mapId, string projectName, int fiscalYear, CancellationToken ct = default)
     {
@@ -313,9 +321,6 @@ WHERE  ROWNUM = 1";
                 // Current active DEPT_CODE for this department identity (§5.1).
                 var deptCode = ResolveMapIdToDeptCode(conn, null, mapId);
 
-                // The proc generates the running code, inserts, and COMMITs itself — no C#
-                // transaction. Bind all six params explicitly (named) so the two DEFAULT
-                // params cannot trip positional binding.
                 using var cmd = new OracleCommand("PKG_BUDGET_SMARTREP_MANAGE.SP_CREATE_PROJECT_WEBAPP", conn)
                 {
                     CommandType    = CommandType.StoredProcedure,
@@ -359,11 +364,13 @@ WHERE  ROWNUM = 1";
         }
     }
 
+    /// <summary>
+    /// Mirrors the proc's running-number logic for an INDICATIVE preview only.
+    /// base = {UPPER 3-char dept prefix}{yy}; next run = MAX(SUBSTR run) + 1.
+    /// </summary>
     public async Task<string> PreviewNextProjectCodeAsync(
         long mapId, int fiscalYear, CancellationToken ct = default)
     {
-        // Mirrors the proc's running-number logic for an INDICATIVE preview only.
-        // base = {UPPER 3-char dept prefix}{yy}; next run = MAX(SUBSTR run) + 1.
         const string sql = @"
 SELECT NVL(MAX(TO_NUMBER(SUBSTR(PROJECT_CODE, LENGTH(:base) + 1, 3))), 0) + 1
 FROM   BUDGET_SMARTREP_PROJECT
@@ -402,6 +409,14 @@ WHERE  BUDGET_TYPE = 'Project'
         }
     }
 
+    /// <summary>
+    /// The modal lists projects relevant to the SELECTED fiscal year for this MapId:
+    ///   • master projects created for the year (code-year = :yy) — even with no
+    ///     activity yet (e.g. just created here), AND
+    ///   • activity-derived projects from VW_BUDGET_SR_PROJECT_BY_YEAR (PERIOD_YEAR &lt;= :fy)
+    ///     — the SAME source as the Budget Overview, so the two stay in sync. These are
+    ///     often FORECASTDETAIL orphans not present in the project master.
+    /// </summary>
     public async Task<IReadOnlyList<ManageProjectItem>> GetByMapAndYearAsync(
         long mapId, int fiscalYear, string? keyword, CancellationToken ct = default)
     {
@@ -430,12 +445,6 @@ WHERE  BUDGET_TYPE = 'Project'
                     _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT DEPT_MAP_DTL.DEPT_CODE (by mapId)", new { mapId }, deptCodes.Count, sw.Elapsed);
                 }
 
-                // The modal lists projects relevant to the SELECTED fiscal year for this MapId:
-                //   • master projects created for the year (code-year = :yy) — even with no
-                //     activity yet (e.g. just created here), AND
-                //   • activity-derived projects from VW_BUDGET_SR_PROJECT_BY_YEAR (PERIOD_YEAR <= :fy)
-                //     — the SAME source as the Budget Overview, so the two stay in sync. These are
-                //     often FORECASTDETAIL orphans not present in the project master.
                 var hasKw      = !string.IsNullOrWhiteSpace(keyword);
                 var hasDept    = deptCodes.Count > 0;
                 var inClause   = hasDept ? string.Join(", ", deptCodes.Select((_, i) => $":d{i}")) : "";
@@ -531,13 +540,14 @@ ORDER  BY PROJECT_CODE";
         }
     }
 
+    /// <summary>
+    /// Only a SUBMITTED budget request locks the project against rename/delete — a Draft-only
+    /// project (never submitted) stays deletable/renamable, matching the BAU rule in
+    /// manage-project.js ("Only a Draft BAU may be deleted here"). Must agree exactly with the
+    /// IN_USE rule in GetByMapAndYearAsync and the re-check in DeleteProjectAsync.
+    /// </summary>
     public async Task<bool> IsProjectInUseAsync(string projectCode, CancellationToken ct = default)
     {
-        // Only a SUBMITTED budget request locks the project against rename/delete — a
-        // Draft-only project (never submitted) stays deletable/renamable, matching the BAU
-        // rule in manage-project.js ("Only a Draft BAU may be deleted here"). Must agree
-        // exactly with the IN_USE rule in GetByMapAndYearAsync and the re-check in
-        // DeleteProjectAsync.
         const string sql = @"
 SELECT CASE WHEN EXISTS (
            SELECT 1 FROM BUDGET_SMARTREP_BUDGET_REQUEST
@@ -572,8 +582,9 @@ FROM   dual";
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Case A — new project ───────────────────────────────────────────
+    #region Write: Case A — new project
 
     public async Task AddProjectAsync(
         string projectCode, string projectName, long mapId, string createdBy,
@@ -587,7 +598,6 @@ FROM   dual";
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Guard: PROJECT_CODE must not already exist (any BUDGET_TYPE or DEPT_CODE).
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -607,10 +617,8 @@ FROM   dual";
                     }
                 }
 
-                // Resolve MapId → DeptCode.
                 var deptCode = ResolveMapIdToDeptCode(conn, tx, mapId);
 
-                // INSERT the first assignment row.
                 const string insertSql = @"
 INSERT INTO BUDGET_SMARTREP_PROJECT
     (DEPARTMENT_CODE, BUDGET_TYPE, PROJECT_CODE, PROJECT_NAME, FILE_ID)
@@ -645,8 +653,9 @@ VALUES
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Case B — add department ────────────────────────────────────────
+    #region Write: Case B — add department
 
     public async Task AddDepartmentAsync(
         string projectCode, long mapId, string createdBy, CancellationToken ct = default)
@@ -659,7 +668,6 @@ VALUES
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Guard: project must exist.
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -679,10 +687,8 @@ VALUES
                     }
                 }
 
-                // Resolve MapId → DeptCode.
                 var deptCode = ResolveMapIdToDeptCode(conn, tx, mapId);
 
-                // Retrieve existing PROJECT_NAME so we can copy it to the new row.
                 string existingName;
                 {
                     var sw = Stopwatch.StartNew();
@@ -697,7 +703,6 @@ VALUES
                     _appLogger.DbCall(nameof(OracleProjectManagementRepository), "SELECT PROJECT_NAME (copy existing)", new { projectCode }, 1, sw.Elapsed);
                 }
 
-                // Guard: assignment must not already exist.
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(@"
@@ -721,7 +726,6 @@ WHERE  DEPARTMENT_CODE = :deptCode
                     }
                 }
 
-                // INSERT.
                 const string insertSql = @"
 INSERT INTO BUDGET_SMARTREP_PROJECT
     (DEPARTMENT_CODE, BUDGET_TYPE, PROJECT_CODE, PROJECT_NAME, FILE_ID)
@@ -756,8 +760,9 @@ VALUES
             throw;
         }
     }
+    #endregion
 
-    // ── Write: cascade update PROJECT_NAME ────────────────────────────────────
+    #region Write: cascade update PROJECT_NAME
 
     public async Task UpdateProjectAsync(
         string projectCode, string projectName, string updatedBy, CancellationToken ct = default)
@@ -797,8 +802,9 @@ WHERE  PROJECT_CODE = :projectCode", conn)
             throw;
         }
     }
+    #endregion
 
-    // ── Write: remove one department assignment ───────────────────────────────
+    #region Write: remove one department assignment
 
     public async Task RemoveDepartmentAsync(
         string projectCode, string departmentCode, string budgetType, string removedBy,
@@ -812,7 +818,6 @@ WHERE  PROJECT_CODE = :projectCode", conn)
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Orphan protection: reject if this is the last assignment.
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -833,7 +838,6 @@ WHERE  PROJECT_CODE = :projectCode", conn)
                     }
                 }
 
-                // DELETE the specific PK row.
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(@"
@@ -863,8 +867,9 @@ WHERE  PROJECT_CODE    = :projectCode
             throw;
         }
     }
+    #endregion
 
-    // ── Write: delete entire project ─────────────────────────────────────────
+    #region Write: delete entire project
 
     public async Task DeleteProjectAsync(
         string projectCode, string deletedBy, CancellationToken ct = default)
@@ -998,4 +1003,5 @@ WHERE  PROJECT_CODE = :code AND NVL(UPPER(TRIM(STATUS)),'UNKNOWN') = 'DRAFT'", c
             throw;
         }
     }
+    #endregion
 }

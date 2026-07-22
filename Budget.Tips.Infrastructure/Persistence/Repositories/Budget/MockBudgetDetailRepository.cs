@@ -20,7 +20,7 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         return vm;
     }
 
-    // ─── Row value helpers ────────────────────────────────────
+    #region Row value helpers
 
     private static BudgetRowValues Row(
         decimal? budget, decimal actual, decimal forecast,
@@ -33,7 +33,9 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         decimal b1, decimal b2, decimal b3)
         => new(null, actual, forecast, null, false, b1, b2, b3);
 
-    // ─── Mock data generators ─────────────────────────────────
+    #endregion
+
+    #region Mock data generators
 
     private static decimal GenerateMockAmount(int idx, int offset)
         => 50_000m + (idx * 1_750m) + (offset * 3_000m);
@@ -76,7 +78,9 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         )).ToList();
     }
 
-    // ─── Build ────────────────────────────────────────────────
+    #endregion
+
+    #region Build
 
     private async Task<BudgetDetailVm> BuildMockAsync(Guid id, CancellationToken ct)
     {
@@ -159,7 +163,9 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         };
     }
 
-    // ─── Tab 3: Opex — built from account master ──────────────
+    #endregion
+
+    #region Tab 3: Opex — built from account master
 
     private async Task<BudgetTableData> BuildOpexTable(CancellationToken ct)
     {
@@ -221,7 +227,9 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         return new BudgetTableData(2569, sections, footer);
     }
 
-    // ─── Tab 4: Brain ─────────────────────────────────────────
+    #endregion
+
+    #region Tab 4: Brain
 
     private static BudgetTableData BuildBrainTable() => new(
         CurrentYear: 2569,
@@ -284,7 +292,9 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         Footer: new("Total Gross",
             Row(2_950_000, 1_380_400, 1_505_000, 64_600, true, 3_097_500, 3_245_000, 3_392_500)));
 
-    // ─── Tab 5: Asset ─────────────────────────────────────────
+    #endregion
+
+    #region Tab 5: Asset
 
     private static BudgetTableData BuildAssetTable() => new(
         CurrentYear: 2569,
@@ -365,7 +375,8 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         Footer: new("Total Asset",
             Row(1_950_000, 780_500, 1_125_000, 44_500, true, 2_047_500, 2_145_000, 2_242_500)));
 
-    // Mock: no-op — comments / status changes are not persisted in the mock
+    #endregion
+
     public Task AddCommentAsync(
         long    requestId,
         string  text,
@@ -377,7 +388,7 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         => Task.CompletedTask;
 
     public Task<string?> GetStatusAsync(long requestId, CancellationToken ct = default)
-        => Task.FromResult<string?>("Draft");   // mock always returns Draft
+        => Task.FromResult<string?>("Draft");
 
     public Task UpdateStatusAsync(
         long    requestId,
@@ -386,10 +397,10 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         string  actionBy,
         string? remark,
         CancellationToken ct = default)
-        => Task.CompletedTask;   // mock: no-op
+        => Task.CompletedTask;
 
     public Task<string?> GetPreviousStatusAsync(long requestId, CancellationToken ct = default)
-        => Task.FromResult<string?>(null);   // mock: no history
+        => Task.FromResult<string?>(null);
 
     public Task RejectAndRevertAsync(
         long    requestId,
@@ -399,9 +410,8 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         string  actionBy,
         string? remark,
         CancellationToken ct = default)
-        => Task.CompletedTask;   // mock: no-op
+        => Task.CompletedTask;
 
-    // Mock: roll-forward not applicable — returns empty list
     public Task<List<RollForwardRowDto>> GetRollForwardForecastAsync(
         long   mapId,
         string projectCode,
@@ -409,7 +419,6 @@ public sealed class MockBudgetDetailRepository : IBudgetDetailRepository
         CancellationToken ct = default)
         => Task.FromResult(new List<RollForwardRowDto>());
 
-    // Mock: promote is a no-op — returns 0 rows merged
     public Task<int> PromoteToForecastDetailAsync(
         long   requestId,
         string confirmedBy,

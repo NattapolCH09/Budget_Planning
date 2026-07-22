@@ -35,8 +35,10 @@ namespace Budget.Tips.Infrastructure.Persistence.Repositories.User;
 public sealed class OracleUserPermissionRepository : IUserPermissionRepository
 {
     private const int CommandTimeout = 120;
-    private const int MaxUserNameLen = 50;     // USER.USER_NAME is VARCHAR2(50)
-    private const int MaxEmailLen    = 50;     // USER.EMAIL     is VARCHAR2(50)
+    /// <summary>USER.USER_NAME is VARCHAR2(50).</summary>
+    private const int MaxUserNameLen = 50;
+    /// <summary>USER.EMAIL is VARCHAR2(50).</summary>
+    private const int MaxEmailLen    = 50;
 
     private readonly string _connectionString;
     private readonly ILogger<OracleUserPermissionRepository> _logger;
@@ -53,10 +55,11 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
         _appLogger = appLogger;
     }
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Read: list
-    // ═════════════════════════════════════════════════════════════════════════
-
+    #region Read: list
+    /// <summary>
+    /// Values ALWAYS bound — never string-concat user input into SQL. Uses the Oracle 11g
+    /// ROWNUM pattern for pagination (no OFFSET/FETCH support).
+    /// </summary>
     public async Task<PagedResult<AppUser>> GetAllAsync(
         string?  search,
         AppRole? role,
@@ -66,8 +69,6 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
         int      pageSize,
         CancellationToken ct = default)
     {
-        // ── Build dynamic WHERE clause + bind dictionary ─────────────────────
-        // Values ALWAYS bound — never string-concat user input into SQL.
         var where = new List<string>();
         var bind  = new Dictionary<string, object>(StringComparer.Ordinal);
 
@@ -114,13 +115,11 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
             ? "WHERE " + string.Join(" AND ", where)
             : string.Empty;
 
-        // ── Count query ──────────────────────────────────────────────────────
         var countSql = new StringBuilder()
             .AppendLine("SELECT COUNT(1) FROM BUDGET_SMARTREP_USER u")
             .AppendLine(whereClause)
             .ToString();
 
-        // ── Paged query (Oracle 11g ROWNUM pattern; no OFFSET/FETCH) ─────────
         var pageStart = (pageNumber - 1) * pageSize;
         var pageEnd   = pageNumber * pageSize;
 
@@ -134,7 +133,6 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
             .AppendLine("                   AND rd.CURRENT_FLAG = 1) AS DEPT_COUNT")
             .AppendLine("        FROM   BUDGET_SMARTREP_USER u")
             .AppendLine(whereClause)
-            // Sort: active first, then by display name (NULLS last), then USER_ID.
             .AppendLine("        ORDER  BY NVL(u.CURRENT_FLAG, 0) DESC, u.USER_NAME NULLS LAST, u.USER_ID")
             .AppendLine("    ) inner_q")
             .AppendLine("    WHERE ROWNUM <= :pageEnd")
@@ -150,7 +148,6 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
                 using var conn = new OracleConnection(_connectionString);
                 conn.Open();
 
-                // ── 1. COUNT ──────────────────────────────────────────────────
                 int total;
                 var countSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(countSql, conn)
@@ -174,7 +171,6 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
                     return PagedResult<AppUser>.Empty(pageNumber, pageSize);
                 }
 
-                // ── 2. PAGE ───────────────────────────────────────────────────
                 var items = new List<AppUser>(pageSize);
                 var pageSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(pagedSql, conn)
@@ -247,16 +243,16 @@ public sealed class OracleUserPermissionRepository : IUserPermissionRepository
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Read: single user with active dept assignments
-    // ═════════════════════════════════════════════════════════════════════════
-
+    #region Read: single user with active dept assignments
+    /// <summary>
+    /// LEFT JOIN ROLEDEPT (active rows only) + resolve DEPT_CODE → MAP_ID / MAP_NAME
+    /// via DEPT_MAP_DTL (latest CURRENT_FLAG=1 row per DEPT_CODE).
+    /// NB: rd.USER_NAME column stores USER_ID.
+    /// </summary>
     public async Task<AppUser?> GetByIdAsync(string userId, CancellationToken ct = default)
     {
-        // LEFT JOIN ROLEDEPT (active rows only) + resolve DEPT_CODE → MAP_ID / MAP_NAME
-        // via DEPT_MAP_DTL (latest CURRENT_FLAG=1 row per DEPT_CODE).
-        // NB: rd.USER_NAME column stores USER_ID.
         const string sql = @"
 SELECT u.USER_SEQ, u.USER_ID, u.USER_NAME, u.EMAIL, u.ROLE,
        NVL(u.CURRENT_FLAG, 0) AS U_FLAG,
@@ -342,10 +338,9 @@ ORDER  BY rd.DEPARTMENT_CODE NULLS FIRST";
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Read: audit log (combined)
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Read: audit log (combined)
 
     /// <inheritdoc/>
     /// <remarks>
@@ -432,10 +427,9 @@ ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
             return Array.Empty<UserLogEntry>();
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Read: mail notification recipients (BudgetMailNotifier)
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Read: mail notification recipients (BudgetMailNotifier)
 
     /// <summary>
     /// Active Reviewer emails, org-wide — this business's reviewers are the accounting team:
@@ -447,12 +441,23 @@ ORDER  BY EFFECTIVE_DATE DESC NULLS LAST, SRC ASC";
     /// Future enhancement: if the business later wants per-department reviewers, reintroduce a
     /// ROLEDEPT/DEPT_MAP_DTL join here (Reviewers would need ROLEDEPT rows added first).
     /// </summary>
-    public async Task<IReadOnlyList<string>> GetReviewerEmailsAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<string>> GetReviewerEmailsAsync(CancellationToken ct = default)
+        => GetEmailsByRoleAsync("Reviewer", "SELECT reviewer EMAIL", ct);
+
+    /// <summary>
+    /// Every active Admin's email, org-wide — feeds BudgetMailNotifier's auto-CC of admins
+    /// (Mail:CcAdmins). Same defensive contract as GetReviewerEmailsAsync: never throws.
+    /// </summary>
+    public Task<IReadOnlyList<string>> GetAdminEmailsAsync(CancellationToken ct = default)
+        => GetEmailsByRoleAsync("Admin", "SELECT admin EMAIL", ct);
+
+    private async Task<IReadOnlyList<string>> GetEmailsByRoleAsync(
+        string role, string logTag, CancellationToken ct)
     {
         const string sql = @"
 SELECT DISTINCT u.EMAIL
 FROM   BUDGET_SMARTREP_USER u
-WHERE  u.ROLE                = 'Reviewer'
+WHERE  u.ROLE                = :role
   AND  NVL(u.CURRENT_FLAG, 0) = 1
   AND  u.EMAIL IS NOT NULL";
 
@@ -468,27 +473,28 @@ WHERE  u.ROLE                = 'Reviewer'
                     CommandTimeout = CommandTimeout,
                     BindByName     = true,
                 };
+                cmd.Parameters.Add(":role", OracleDbType.Varchar2).Value = role;
 
                 conn.Open();
                 using var reader = cmd.ExecuteReader();
                 var emails = new List<string>();
                 while (reader.Read())
                     if (!reader.IsDBNull(0)) emails.Add(reader.GetString(0));
-                _appLogger.DbCall(nameof(OracleUserPermissionRepository), "SELECT reviewer EMAIL", null, emails.Count, sw.Elapsed);
+                _appLogger.DbCall(nameof(OracleUserPermissionRepository), logTag, new { role }, emails.Count, sw.Elapsed);
                 return (IReadOnlyList<string>)emails;
             });
         }
         catch (OracleException oex) when (oex.Number == 904)
         {
             _logger.LogWarning(oex,
-                "GetReviewerEmailsAsync: ORA-00904 — a referenced column is missing. " +
-                "Returning no reviewers (FallbackTo will take over).");
-            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT reviewer EMAIL", null, oex);
+                "GetEmailsByRoleAsync({Role}): ORA-00904 — a referenced column is missing. " +
+                "Returning no recipients.", role);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), logTag, new { role }, oex);
             return Array.Empty<string>();
         }
         catch (Exception ex)
         {
-            _appLogger.DbError(nameof(OracleUserPermissionRepository), "SELECT reviewer EMAIL", null, ex);
+            _appLogger.DbError(nameof(OracleUserPermissionRepository), logTag, new { role }, ex);
             return Array.Empty<string>();
         }
     }
@@ -588,10 +594,9 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
             return null;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Write: AddUser  (transaction)
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Write: AddUser (transaction)
 
     public async Task<long> AddUserAsync(
         string userId, string? userName, string? email, AppRole role,
@@ -614,7 +619,6 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // 1. Uniqueness check
                 var dupSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(
                     "SELECT COUNT(1) FROM BUDGET_SMARTREP_USER WHERE USER_ID = :id", conn))
@@ -633,10 +637,8 @@ WHERE  UPPER(TRIM(USER_ID)) = UPPER(TRIM(:uid))
                     }
                 }
 
-                // 2. Allocate USER_SEQ — prefer Oracle sequence; fallback to MAX+1.
                 var newSeq = AllocateNextUserSeq(conn, tx);
 
-                // 3. INSERT USER
                 const string insertUserSql = @"
 INSERT INTO BUDGET_SMARTREP_USER
     (USER_SEQ, USER_ID, USER_NAME, EMAIL, ROLE, EFFECTIVE_DATE, CURRENT_FLAG)
@@ -660,7 +662,6 @@ VALUES
                     _appLogger.DbCall(nameof(OracleUserPermissionRepository), "INSERT BUDGET_SMARTREP_USER", new { newSeq, userId }, rows, insSw.Elapsed);
                 }
 
-                // 4. Drafter: insert one ROLEDEPT row per mapId
                 if (role == AppRole.Drafter && mapIds is { Count: > 0 })
                 {
                     foreach (var mapId in mapIds.Distinct())
@@ -683,10 +684,9 @@ VALUES
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Write: UpdateUserProfile
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Write: UpdateUserProfile
 
     public async Task UpdateUserProfileAsync(
         string userId, string? userName, string? email, string actionBy,
@@ -732,10 +732,9 @@ WHERE  USER_ID   = :id
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Write: UpdateUserRole  (transaction — clears ROLEDEPT on demotion to non-Drafter)
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Write: UpdateUserRole (transaction — clears ROLEDEPT on demotion to non-Drafter)
 
     public async Task UpdateUserRoleAsync(
         string userId, AppRole newRole, string actionBy, CancellationToken ct = default)
@@ -749,7 +748,6 @@ WHERE  USER_ID   = :id
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // 1. Update USER.ROLE
                 var roleSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_USER
@@ -766,8 +764,7 @@ WHERE  USER_ID = :id
                     _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER.ROLE", keyParams, rows, roleSw.Elapsed);
                 }
 
-                // 2. Reviewer/Admin: soft-delete all active ROLEDEPT rows for this user.
-                //    NB: rd.USER_NAME column stores USER_ID.
+                // NB: rd.USER_NAME column stores USER_ID.
                 if (newRole != AppRole.Drafter)
                 {
                     var clearSw = Stopwatch.StartNew();
@@ -799,10 +796,9 @@ WHERE  USER_NAME = :id
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Write: SetUserDepartments  (Drafter only; soft-delete + insert)
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Write: SetUserDepartments (Drafter only; soft-delete + insert)
 
     public async Task SetUserDepartmentsAsync(
         string userId, IReadOnlyList<long> mapIds, string actionBy,
@@ -817,7 +813,6 @@ WHERE  USER_NAME = :id
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // 1. Verify user is Drafter
                 string? roleStr;
                 var roleSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(
@@ -845,8 +840,7 @@ WHERE  USER_NAME = :id
                         $"User '{userId}' has role '{roleStr}'.");
                 }
 
-                // 2. Soft-delete existing active ROLEDEPT rows.
-                //    NB: rd.USER_NAME stores USER_ID.
+                // NB: rd.USER_NAME stores USER_ID.
                 var clearSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_ROLEDEPT
@@ -862,7 +856,6 @@ WHERE  USER_NAME = :id
                     _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE ROLEDEPT (clear existing)", new { userId }, cleared, clearSw.Elapsed);
                 }
 
-                // 3. Insert new ROLEDEPT rows for each MapId (resolved → DeptCode).
                 foreach (var mapId in (mapIds ?? Array.Empty<long>()).Distinct())
                 {
                     var deptCode = ResolveMapIdToDeptCode(conn, tx, mapId);
@@ -881,10 +874,9 @@ WHERE  USER_NAME = :id
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Write: SoftDelete / Reactivate
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Write: SoftDelete / Reactivate
 
     public async Task SoftDeleteUserAsync(
         string userId, string actionBy, CancellationToken ct = default)
@@ -897,7 +889,6 @@ WHERE  USER_NAME = :id
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // 1. USER.CURRENT_FLAG = 0
                 var userSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_USER
@@ -912,8 +903,7 @@ WHERE  USER_ID = :id", conn))
                     _appLogger.DbCall(nameof(OracleUserPermissionRepository), "UPDATE BUDGET_SMARTREP_USER (soft delete)", new { userId }, rows, userSw.Elapsed);
                 }
 
-                // 2. Soft-delete all active ROLEDEPT rows.
-                //    NB: rd.USER_NAME stores USER_ID.
+                // NB: rd.USER_NAME stores USER_ID.
                 var roleDeptSw = Stopwatch.StartNew();
                 using (var cmd = new OracleCommand(@"
 UPDATE BUDGET_SMARTREP_ROLEDEPT
@@ -975,10 +965,9 @@ WHERE  USER_ID = :id", conn)
             throw;
         }
     }
+    #endregion
 
-    // ═════════════════════════════════════════════════════════════════════════
-    // Helpers
-    // ═════════════════════════════════════════════════════════════════════════
+    #region Helpers
 
     /// <summary>
     /// Allocate the next USER_SEQ. Prefers Oracle sequence SEQ_BSREP_USER (atomic);
@@ -1021,13 +1010,13 @@ WHERE  USER_ID = :id", conn)
 
     /// <summary>
     /// Insert one ROLEDEPT row. The legacy column USER_NAME holds USER_ID.
+    /// Uses MERGE, not INSERT: a soft-deleted row (CURRENT_FLAG=0) still holds the PK
+    /// (DEPARTMENT_CODE, USER_NAME), so re-adding a previously-assigned department would
+    /// collide on ORA-00001 (ROLEDEPT_PK). Reactivate the existing row instead.
     /// </summary>
     private void InsertRoleDept(
         OracleConnection conn, OracleTransaction tx, string deptCode, string userId)
     {
-        // MERGE, not INSERT: a soft-deleted row (CURRENT_FLAG=0) still holds the PK
-        // (DEPARTMENT_CODE, USER_NAME), so re-adding a previously-assigned department would
-        // collide on ORA-00001 (ROLEDEPT_PK). Reactivate the existing row instead.
         const string sql = @"
 MERGE INTO BUDGET_SMARTREP_ROLEDEPT d
 USING (SELECT :dept AS DEPARTMENT_CODE, :userId AS USER_NAME FROM DUAL) s
@@ -1037,7 +1026,6 @@ WHEN MATCHED THEN
 WHEN NOT MATCHED THEN
     INSERT (DEPARTMENT_CODE, USER_NAME, EFFECTIVE_DATE, CURRENT_FLAG)
     VALUES (s.DEPARTMENT_CODE, s.USER_NAME, SYSDATE, 1)";
-        // NB: USER_NAME column stores USER_ID (legacy naming).
 
         using var cmd = new OracleCommand(sql, conn)
         {
@@ -1112,4 +1100,5 @@ WHERE  ROWNUM = 1";
             "Reviewer" => AppRole.Reviewer,
             _          => AppRole.Drafter,
         };
+    #endregion
 }

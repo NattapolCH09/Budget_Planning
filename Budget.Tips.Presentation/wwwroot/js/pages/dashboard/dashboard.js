@@ -1,10 +1,10 @@
-// ==============================
-// Dashboard — Real Oracle data
-// API: GET /api/dashboard/summary?fy=&mapId=&budgetType=&projectCode=
-// ==============================
+/**
+ * Dashboard — Real Oracle data.
+ * API: GET /api/dashboard/summary?fy=&mapId=&budgetType=&projectCode=
+ */
 
 // ── State ───────────────────────────────────────────────────────────────────
-var dashData = null;   // last API response cached here
+var dashData = null;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function fmtMoney(n) {
@@ -56,7 +56,7 @@ function loadDashboard(params) {
         .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); })
         .join('&');
 
-    fetch(window.apiUrl('api/dashboard/summary?' + qs))
+    fetch(btApi.dashboard.summary() + '?' + qs)
         .then(function (r) {
             if (!r.ok) throw new Error('HTTP ' + r.status);
             return r.json();
@@ -127,9 +127,11 @@ function populateProjectFilter(projects, selectedCode) {
 }
 
 // ── KPI cards ────────────────────────────────────────────────────────────────
-// All 4 cards represent the CURRENT year = selected ปีงบประมาณ − 1 (same P2 encoding
-// as renderDashTableHeaders' "(y - 1) (CURRENT)" column) — the label year is computed
-// client-side from the selected fy so it updates live when the filter changes.
+/**
+ * All 4 cards represent the CURRENT year = selected ปีงบประมาณ − 1 (same P2 encoding
+ * as renderDashTableHeaders' "(y - 1) (CURRENT)" column) — the label year is computed
+ * client-side from the selected fy so it updates live when the filter changes.
+ */
 function renderKpis(kpi, fy) {
     if (!kpi) return;
     document.getElementById('kpiBudget').textContent   = fmtMoney(kpi.totalBudget);
@@ -158,8 +160,11 @@ function renderMultiYear(items) {
     });
 }
 
-// ── Table headers — year labels follow the selected ปีงบประมาณ filter,
-//    same CURRENT / +1 / +2 / +3 grouping convention as Create/Edit's Step 2 grid. ──
+// ── Table headers ────────────────────────────────────────────────────────────
+/**
+ * Year labels follow the selected ปีงบประมาณ filter, using the same CURRENT / +1 / +2 / +3
+ * grouping convention as Create/Edit's Step 2 grid.
+ */
 function renderDashTableHeaders(fy) {
     var y = parseInt(fy, 10);
     if (!y) return;

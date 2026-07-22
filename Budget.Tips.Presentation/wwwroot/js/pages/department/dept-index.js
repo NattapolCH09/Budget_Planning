@@ -1,4 +1,4 @@
-/* dept-index.js — Department Management list page
+/** dept-index.js — Department Management list page
  * Data: GET /api/departments
  * Add dept: 2-step modal
  *   Step 1 — choose type (Case A or Case B)
@@ -69,7 +69,7 @@
     // ── Load data ──────────────────────────────────────────────────────────
     async function loadData() {
         try {
-            const resp = await fetch(window.apiUrl('api/departments'),
+            const resp = await fetch(btApi.departments.list(),
                 { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             allRows  = await resp.json();
@@ -136,7 +136,7 @@
                 <td style="text-align:center">${badge}</td>
                 <td style="text-align:center">${r.dtlCount}</td>
                 <td style="text-align:center">
-                  <a href="${window.apiUrl('Settings/Departments/' + r.mapId)}"
+                  <a href="${btApi.pages.departmentDetail(r.mapId)}"
                      class="bt-btn-secondary"
                      style="font-size:.8rem;padding:3px 10px"
                      onclick="event.stopPropagation()">
@@ -148,7 +148,7 @@
 
         elTbBody.querySelectorAll('tr.bt-row').forEach(tr => {
             tr.addEventListener('click',
-                () => { location.href = window.apiUrl(`Settings/Departments/${tr.dataset.mapid}`); });
+                () => { location.href = btApi.pages.departmentDetail(tr.dataset.mapid); });
         });
     }
 
@@ -214,11 +214,11 @@
         if (step === 'step2b') { elAddTitle.textContent = 'Reorg แผนกเดิม'; clearB(); }
     }
 
-    // Step 2B — populate the existing-dept select
+    /** Step 2B — populate the existing-dept select. */
     async function populateReorgSelect() {
         elBSelect.innerHTML = `<option value="">— กำลังโหลด… —</option>`;
         try {
-            const resp = await fetch(window.apiUrl('Settings/GetActiveDepartments'),
+            const resp = await fetch(btApi.departments.activeList(),
                 { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const data = await resp.json();
@@ -257,7 +257,7 @@
 
         setBusy(true);
         try {
-            const resp = await fetch(window.apiUrl('api/departments'), {
+            const resp = await fetch(btApi.departments.list(), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({ mapName, deptCode })
@@ -268,7 +268,7 @@
                 elErrAGlob.hidden = false;
                 return;
             }
-            location.href = window.apiUrl(`Settings/Departments/${data.mapId}`);
+            location.href = btApi.pages.departmentDetail(data.mapId);
         } catch (err) {
             elErrAGlob.textContent = `เกิดข้อผิดพลาด: ${err.message}`;
             elErrAGlob.hidden = false;
@@ -304,7 +304,7 @@
 
         setBusy(true);
         try {
-            const resp = await fetch(window.apiUrl(`api/departments/${mapId}/codes`), {
+            const resp = await fetch(btApi.departments.addCode(mapId), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({ deptCode, mapName })
@@ -315,8 +315,7 @@
                 elErrBGlob.hidden = false;
                 return;
             }
-            // Navigate to the target group's detail page
-            location.href = window.apiUrl(`Settings/Departments/${mapId}`);
+            location.href = btApi.pages.departmentDetail(mapId);
         } catch (err) {
             elErrBGlob.textContent = `เกิดข้อผิดพลาด: ${err.message}`;
             elErrBGlob.hidden = false;

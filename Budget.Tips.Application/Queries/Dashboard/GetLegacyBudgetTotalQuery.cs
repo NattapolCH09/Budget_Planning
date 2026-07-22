@@ -8,9 +8,10 @@ namespace Budget.Tips.Application.Queries.Dashboard;
 /// BUDGET_SMARTREP_BUDGETDETAIL — distinct from the new-workflow total on
 /// GetDashboardSummaryQuery's Kpi.TotalBudget. See IDashboardRepository.GetLegacyBudgetTotalAsync.
 /// </summary>
+/// <param name="ScopeMapIds">Null = all; list = only those depts (Drafter).</param>
 public sealed record GetLegacyBudgetTotalQuery(
     int                  FiscalYear,
-    IReadOnlyList<long>? ScopeMapIds)      // null = all; list = only those depts (Drafter)
+    IReadOnlyList<long>? ScopeMapIds)
     : IRequest<decimal>;
 
 public sealed class GetLegacyBudgetTotalQueryHandler : IRequestHandler<GetLegacyBudgetTotalQuery, decimal>

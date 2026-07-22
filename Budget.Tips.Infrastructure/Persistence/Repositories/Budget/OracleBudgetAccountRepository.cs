@@ -1,9 +1,3 @@
-// Not inheriting from ConsolReportRepositoryBase because that class is scoped to
-// Consolidation report concerns (GuardHasRows, SaveJobFile, RunWithJobHandling, Excel
-// generator injection). Pulling it in here would couple Budget master-data reads to
-// Report infrastructure and drag in unrelated constructor dependencies.
-// Instead, the two helpers we actually need — CallRefCursor and MapOracleType —
-// are duplicated as private members, exactly as the base class itself uses them.
 using System.Data;
 using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
@@ -14,6 +8,14 @@ using Oracle.ManagedDataAccess.Client;
 
 namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 
+/// <summary>
+/// Does not inherit from <c>ConsolReportRepositoryBase</c> — that class is scoped to
+/// Consolidation report concerns (GuardHasRows, SaveJobFile, RunWithJobHandling, Excel generator
+/// injection). Pulling it in here would couple Budget master-data reads to Report infrastructure
+/// and drag in unrelated constructor dependencies. Instead, the two helpers actually needed —
+/// <see cref="CallRefCursor"/> and <see cref="MapOracleType"/> — are duplicated as private
+/// members, exactly as the base class itself uses them.
+/// </summary>
 public sealed class OracleBudgetAccountRepository : IBudgetAccountRepository
 {
     private const int CommandTimeout = 120;
@@ -71,8 +73,6 @@ public sealed class OracleBudgetAccountRepository : IBudgetAccountRepository
             MisRepAlsCode = row["MIS_REP_ALS_CODE"] == DBNull.Value ? null : (string)row["MIS_REP_ALS_CODE"],
         };
     }
-
-    // ── Oracle helpers (pattern: ConsolReportRepositoryBase) ──────────────────
 
     private DataTable CallRefCursor(string procedureName, Dictionary<string, object?> parameters)
     {

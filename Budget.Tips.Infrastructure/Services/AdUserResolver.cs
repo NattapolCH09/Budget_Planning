@@ -21,7 +21,6 @@ public sealed class AdUserResolver : IAdUserResolver
 
         try
         {
-            // ตัดเอา SamAccountName
             var sam = name.Contains('\\') ? name.Split('\\').Last()
                      : name.Contains('@') ? name.Split('@').First()
                      : name;
@@ -32,8 +31,6 @@ public sealed class AdUserResolver : IAdUserResolver
 
             if (up == null)
             {
-                // TEMPORARY diagnostic (investigation: per-user no-access despite active DB row) —
-                // remove once root cause is confirmed.
                 _logger.LogInformation(
                     "AuthTrace(AdUserResolver): principalName='{Name}' sam='{Sam}' -> UserPrincipal NOT FOUND in AD",
                     name, sam);
@@ -52,8 +49,6 @@ public sealed class AdUserResolver : IAdUserResolver
                 Department = ExtractFirstOu(dn) is { Length: > 0 } dep ? dep : "N/A"
             };
 
-            // TEMPORARY diagnostic (investigation: per-user no-access despite active DB row) —
-            // remove once root cause is confirmed.
             _logger.LogInformation(
                 "AuthTrace(AdUserResolver): principalName='{Name}' sam='{Sam}' -> EmployeeId='{EmployeeId}'",
                 name, sam, user.EmployeeId);
@@ -62,9 +57,6 @@ public sealed class AdUserResolver : IAdUserResolver
         }
         catch (Exception ex)
         {
-            // Previously a bare `catch { return null; }` — silently swallowed EVERY exception
-            // (AD connectivity, permissions, multi-domain lookup failures) with zero trace.
-            // Logging is a safe permanent improvement regardless of this investigation's outcome.
             _logger.LogWarning(ex,
                 "AuthTrace(AdUserResolver): AD lookup THREW for principalName='{Name}'", name);
             return Task.FromResult<TIPUser?>(null);

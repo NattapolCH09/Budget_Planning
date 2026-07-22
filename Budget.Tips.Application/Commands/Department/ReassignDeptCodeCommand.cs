@@ -18,6 +18,10 @@ public sealed class ReassignDeptCodeCommandHandler : IRequestHandler<ReassignDep
 
     public ReassignDeptCodeCommandHandler(IDepartmentManagementRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Validates ID shape only; detailed validation (DTL exists, target exists, not same group)
+    /// is performed in the repository so it can run inside the same transaction as the UPDATE.
+    /// </summary>
     public async Task Handle(ReassignDeptCodeCommand cmd, CancellationToken ct)
     {
         if (cmd.DtlId <= 0)
@@ -25,8 +29,6 @@ public sealed class ReassignDeptCodeCommandHandler : IRequestHandler<ReassignDep
         if (cmd.TargetMapId <= 0)
             throw new ArgumentException("Target MAP ID must be positive.", nameof(cmd.TargetMapId));
 
-        // Detailed validation (DTL exists, target exists, not same group) is in the repo
-        // so it can run inside the same transaction as the UPDATE.
         await _repo.ReassignDeptCodeAsync(cmd.DtlId, cmd.TargetMapId, cmd.UpdatedBy, ct);
     }
 }

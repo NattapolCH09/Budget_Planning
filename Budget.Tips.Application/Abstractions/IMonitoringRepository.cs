@@ -31,8 +31,9 @@ public interface IMonitoringRepository
     /// Union of upload (FILE_INFO + FILE_INFO_LOG) and export (EXPORT_LOG) audit
     /// rows. Filters applied in C#.
     /// </summary>
+    /// <param name="kind">"Upload" | "Archived Upload" | "Export" | null = all.</param>
     Task<PagedResult<UploadExportEntryVm>> GetUploadExportLogAsync(
-        string?   kind,           // "Upload" | "Archived Upload" | "Export" | null=all
+        string?   kind,
         string?   user,
         DateTime? from,
         DateTime? to,

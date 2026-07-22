@@ -19,7 +19,7 @@ public sealed class ConsolBauReportRepository : ConsolReportRepositoryBase, ICon
         _excel = excel;
     }
 
-    // ── Direct (legacy) download ────────────────────────────────────────────────
+    #region Direct (legacy) download
 
     public async Task<byte[]> GetReportAsync(
         DateOnly start, DateOnly end, CancellationToken ct = default)
@@ -49,7 +49,9 @@ public sealed class ConsolBauReportRepository : ConsolReportRepositoryBase, ICon
         }
     }
 
-    // ── Job-based flow ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region Job-based flow
 
     public Task RunJobAsync(
         string                  jobId,
@@ -109,7 +111,9 @@ public sealed class ConsolBauReportRepository : ConsolReportRepositoryBase, ICon
             _logger.LogInformation("BAU Job {JobId}: saved to {Dir}", jobId, outputDir);
         }, ct);
 
-    // ── Bulk fetch (used by GetReportAsync) ────────────────────────────────────
+    #endregion
+
+    #region Bulk fetch (used by GetReportAsync)
 
     private (DataTable bauAssetSummary,
              DataTable allDept,
@@ -150,4 +154,6 @@ public sealed class ConsolBauReportRepository : ConsolReportRepositoryBase, ICon
 
         return (bauAssetSummary, allDept, allAcc, actualData, budgetData, contractData, assetData);
     }
+
+    #endregion
 }

@@ -1,5 +1,4 @@
-﻿// src/Budget.Tips.Presentation/Endpoints/EndpointRegistration.cs
-using Budget.Tips.Presentation.Models;
+﻿using Budget.Tips.Presentation.Models;
 using Budget.Tips.Presentation.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;

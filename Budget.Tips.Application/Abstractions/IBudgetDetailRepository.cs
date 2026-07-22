@@ -7,13 +7,15 @@ public interface IBudgetDetailRepository
 {
     Task<BudgetDetailVm?> GetDetailAsync(Guid id, CancellationToken ct = default);
 
+    /// <param name="commentType">One of "regular" | "system" | "action".</param>
+    /// <param name="attachmentPath">Relative URL like /uploads/comments/x.xlsx.</param>
     Task AddCommentAsync(
         long    requestId,
         string  text,
-        string  commentType,   // "regular" | "system" | "action"
+        string  commentType,
         string  createdBy,
         long?   parentCommentId,
-        string? attachmentPath = null,   // relative URL like /uploads/comments/x.xlsx
+        string? attachmentPath = null,
         CancellationToken ct = default);
 
     Task<string?> GetStatusAsync(long requestId, CancellationToken ct = default);

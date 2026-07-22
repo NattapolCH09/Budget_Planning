@@ -20,7 +20,7 @@ public sealed class ConsolProjectReportRepository : ConsolReportRepositoryBase, 
         _excel = excel;
     }
 
-    // ── Direct (legacy) download ────────────────────────────────────────────────
+    #region Direct (legacy) download
 
     public async Task<byte[]> GetReportAsync(
         DateOnly start, DateOnly end, CancellationToken ct = default)
@@ -57,7 +57,9 @@ public sealed class ConsolProjectReportRepository : ConsolReportRepositoryBase, 
         }
     }
 
-    // ── Job-based flow ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region Job-based flow
 
     public Task RunJobAsync(
         string                  jobId,
@@ -120,7 +122,9 @@ public sealed class ConsolProjectReportRepository : ConsolReportRepositoryBase, 
             _logger.LogInformation("Project Job {JobId}: saved to {Dir}", jobId, outputDir);
         }, ct);
 
-    // ── Bulk fetch (used by GetReportAsync) ────────────────────────────────────
+    #endregion
+
+    #region Bulk fetch (used by GetReportAsync)
 
     private (DataTable projectAssetSummary,
              DataTable allProject,
@@ -156,4 +160,6 @@ public sealed class ConsolProjectReportRepository : ConsolReportRepositoryBase, 
 
         return (projectAssetSummary, allProject, allDept, allAcc, actualData, budgetData);
     }
+
+    #endregion
 }

@@ -13,6 +13,14 @@ public interface IBudgetMailNotifier
     Task NotifyAsync(MailEvent evt, long requestId, string actionBy, string? remark, CancellationToken ct = default);
 
     /// <summary>
+    /// Digest variant for the bulk "Send/Update to Account" flow: ONE mail listing every
+    /// submitted request (SUBMIT_BULK / SUBMIT_REVISED_BULK templates, {RequestList}
+    /// placeholder). A single-request batch falls back to the regular per-request template.
+    /// Same never-throws contract as NotifyAsync.
+    /// </summary>
+    Task NotifyBulkAsync(MailEvent evt, IReadOnlyList<long> requestIds, string actionBy, string? remark, CancellationToken ct = default);
+
+    /// <summary>
     /// Resolves who would receive a department's budget mail, without sending anything.
     /// Internally resolves as MailEvent.Submit — SUBMIT, SUBMIT_REVISED, and REQ_REVISE resolve
     /// recipients identically (same dynamic-TO / dept-CC logic), so this one result represents

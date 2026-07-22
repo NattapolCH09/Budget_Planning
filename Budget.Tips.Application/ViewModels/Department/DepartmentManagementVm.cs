@@ -1,13 +1,15 @@
 namespace Budget.Tips.Application.ViewModels.Department;
 
 /// <summary>One row from BUDGET_SMARTREP_DEPT_MAP_DTL — the DEPT_CODE history for a group.</summary>
+/// <param name="DepartmentName">From BUDGET_SMARTREP_DEPARTMENT; null for orphan codes.</param>
+/// <param name="IsActive">True when CURRENT_FLAG = 1.</param>
 public sealed record DeptCodeHistoryVm(
     long     MapDtlId,
     string   DeptCode,
-    string?  DepartmentName,   // from BUDGET_SMARTREP_DEPARTMENT; null for orphan codes
+    string?  DepartmentName,
     DateTime EffectiveStart,
     DateTime EffectiveEnd,
-    bool     IsActive,         // true when CURRENT_FLAG = 1
+    bool     IsActive,
     DateTime CreatedDate,
     string?  CreatedBy
 );

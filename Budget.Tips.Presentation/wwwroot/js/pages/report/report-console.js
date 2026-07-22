@@ -1,9 +1,10 @@
 (function () {
     'use strict';
 
-    // Reviewer approval console — Phase 1: count KPIs + per-department checklist.
-    // Reuses GET /api/budget/overview (role-scoped server-side: Reviewer/Admin → all
-    // departments). Amount KPIs + multi-year are wired in a later phase.
+    /**
+     * Reviewer approval console — count KPIs + per-department checklist.
+     * Reuses GET /api/budget/overview (role-scoped server-side: Reviewer/Admin → all departments).
+     */
 
     var elChecklist = document.getElementById('rc-checklist');
     if (!elChecklist) return;   // not on the console page
@@ -16,13 +17,17 @@
 
     var _all = [];   // all overview rows for the selected year
 
-    // ⚠ ROLE-SCOPE NOTE: /api/dashboard/summary aggregates ALL departments regardless of the
-    // caller's role. If non-Reviewer users can access /report, these Amount KPIs will expose
-    // org-wide budget totals. Scope this to Reviewer/Admin only if that is not acceptable.
+    /**
+     * ⚠ ROLE-SCOPE NOTE: /api/dashboard/summary aggregates ALL departments regardless of the
+     * caller's role. If non-Reviewer users can access /report, these Amount KPIs will expose
+     * org-wide budget totals. Scope this to Reviewer/Admin only if that is not acceptable.
+     */
     var fmtAmt = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 0 });
 
-    // Raw Oracle status → display group/label/badge class. Mirrors BudgetStatusGroup:
-    // Revise counts as To account (In Review), not Draft.
+    /**
+     * Raw Oracle status → display group/label/badge class. Mirrors BudgetStatusGroup:
+     * Revise counts as To account (In Review), not Draft.
+     */
     var STATUS = {
         draft:       { group: 'DRAFT',     label: 'Draft',      cls: 'rc-bdg--draft' },
         revise:      { group: 'IN_REVIEW', label: 'To account', cls: 'rc-bdg--review' },
@@ -58,7 +63,9 @@
         setText('rc-kpi-total',     s.total);
         setText('rc-kpi-waiting',   s.waiting);
         setText('rc-kpi-draft',     s.draft);
-        // To account = In Review + Editing (cumulative — matches Budget Overview).
+        /**
+         * To account = In Review + Editing (cumulative — matches Budget Overview).
+         */
         setText('rc-kpi-toaccount', (s.inReview || 0) + (s.editing || 0));
 
         var pill = document.getElementById('rc-editing-pill');
@@ -106,7 +113,9 @@
         order.forEach(function (k) {
             var g = groups[k];
 
-            // Per-status counts, each rendered as a colored chip (reuses the rc-bdg-- colors).
+            /**
+             * Per-status counts, each rendered as a colored chip (reuses the rc-bdg-- colors).
+             */
             var stat = {};
             g.items.forEach(function (it) {
                 var m = metaFor(it);
@@ -137,7 +146,9 @@
         elChecklist.innerHTML = html;
     }
 
-    // Expand / collapse a department (event-delegated).
+    /**
+     * Expand / collapse a department (event-delegated).
+     */
     elChecklist.addEventListener('click', function (e) {
         var head = e.target.closest('.rc-dept-head');
         if (!head) return;
@@ -152,7 +163,9 @@
     if (elSearch) elSearch.addEventListener('input', renderChecklist);
     if (elStatus) elStatus.addEventListener('change', renderChecklist);
 
-    // Editing pill → filter the checklist to EDITING (mirrors Budget Overview).
+    /**
+     * Editing pill → filter the checklist to EDITING (mirrors Budget Overview).
+     */
     var pill = document.getElementById('rc-editing-pill');
     if (pill) pill.addEventListener('click', function () {
         if (elStatus) elStatus.value = 'EDITING';
@@ -160,16 +173,18 @@
     });
 
     // ── Amount KPIs (base year = selectedYear − 1) ──────────────────────────
-    // All four cards now come from a SINGLE call to the dashboard summary endpoint.
-    // The SELECTED year is passed as `fy` (not year-1) because the summary endpoint's
-    // GetDashboardSummaryQuery already internally computes its KPI cards at FiscalYear-1
-    // (the "base year") — passing year-1 here would make the server compute at year-2.
-    // `k.totalBudget` is already scoped to BudgetBaseline:FileIdMain and `k.totalActual`
-    // is scoped to BudgetBaseline:FileIdActual (both resolved server-side), so no separate
-    // legacy-budget-total fetch is needed anymore.
+    /**
+     * All four cards come from a single call to the dashboard summary endpoint.
+     * The SELECTED year is passed as `fy` (not year-1) because the summary endpoint's
+     * GetDashboardSummaryQuery already internally computes its KPI cards at FiscalYear-1
+     * (the "base year") — passing year-1 here would make the server compute at year-2.
+     * `k.totalBudget` is already scoped to BudgetBaseline:FileIdMain and `k.totalActual`
+     * is scoped to BudgetBaseline:FileIdActual (both resolved server-side), so no separate
+     * legacy-budget-total fetch is needed.
+     */
     function loadBaseYearKpis(year) {
         var base = year - 1;
-        fetch(window.apiUrl('api/dashboard/summary?fy=' + year), { credentials: 'same-origin' })
+        fetch(btApi.dashboard.summary() + '?fy=' + year, { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 var k = d.kpi || {};
@@ -187,11 +202,13 @@
     }
 
     // ── Multi-year (selectedYear, +1, +2) ───────────────────────────────────
-    // The dashboard's multiYear array already starts at the fy you pass it (3 items:
-    // fy, fy+1, fy+2), so query with the report's own selected year directly — not
-    // selectedYear-1 like the base-year KPIs above.
+    /**
+     * The dashboard's multiYear array already starts at the fy you pass it (3 items:
+     * fy, fy+1, fy+2), so query with the report's own selected year directly — not
+     * selectedYear-1 like the base-year KPIs above.
+     */
     function loadMultiYear(year) {
-        fetch(window.apiUrl('api/dashboard/summary?fy=' + year), { credentials: 'same-origin' })
+        fetch(btApi.dashboard.summary() + '?fy=' + year, { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 var my = d.multiYear || [];
@@ -235,7 +252,7 @@
         if (!y) return;
         loadAmounts(y);
         showSkeleton(true);
-        fetch(window.apiUrl('api/budget/overview?year=' + y + '&page=1&pageSize=9999'),
+        fetch(btApi.budget.overview() + '?year=' + y + '&page=1&pageSize=9999',
               { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (data) {

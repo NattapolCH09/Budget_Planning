@@ -1,0 +1,116 @@
+/* ── Card header padding ── */
+.bt-card-header {
+    padding: 20px 24px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+/* ── Table: scoped to #tblProjects ── */
+#tblProjects th,
+#tblProjects td {
+    padding: 14px 16px;
+    vertical-align: middle;
+}
+#tblProjects tbody tr {
+    border-top: 1px solid #f1f5f9;
+    transition: background .1s;
+}
+#tblProjects tbody tr:first-child {
+    border-top: none;
+}
+#tblProjects tbody tr:hover {
+    background: #f8fafc;
+}
+/* Project Code column — monospace */
+#tblProjects td:first-child {
+    font-family: ui-monospace, "SF Mono", monospace;
+    font-size: .85rem;
+    color: #1e293b;
+    font-weight: 600;
+}
+
+/* ── BAU system badge (next to project code) ── */
+.badge-system {
+    display: inline-block;
+    background: #ede9fe;    /* violet-100 */
+    color:      #6d28d9;    /* violet-700 */
+    padding:    1px 7px;
+    border-radius: 999px;
+    font-size:  .68rem;
+    font-weight: 600;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+/* ── Budget Type pills ── */
+.badge-budget-project {
+    display: inline-block;
+    background: #dbeafe;   /* blue-100 */
+    color:      #1e40af;   /* blue-800 */
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-size: .78rem;
+    font-weight: 600;
+}
+.badge-budget-bau {
+    display: inline-block;
+    background: #ede9fe;   /* violet-100 — match BAU theme */
+    color:      #6d28d9;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-size: .78rem;
+    font-weight: 600;
+}
+
+/* ── Dept count badge ── */
+.badge-count {
+    display: inline-block;
+    min-width: 32px;
+    padding: 3px 10px;
+    background: #f1f5f9;
+    color: #475569;
+    border-radius: 999px;
+    font-size: .82rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+/* ── Action button ── */
+.btn-view-detail {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    background: #1e3a8a;
+    color: #fff;
+    border-radius: 6px;
+    font-size: .82rem;
+    text-decoration: none;
+    white-space: nowrap;   /* prevent wrap */
+    transition: background .15s;
+}
+.btn-view-detail:hover {
+    background: #1e40af;
+    color: #fff;
+}
+
+/* ── Modal chrome ── */
+.pm-overlay   { position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000; }
+.pm-modal     { position:fixed;inset:0;display:flex;align-items:center;
+                justify-content:center;z-index:1001;padding:16px; }
+.pm-modal-box { background:#fff;border-radius:10px;width:100%;max-width:500px;
+                box-shadow:0 8px 32px rgba(0,0,0,.18);overflow:hidden; }
+.pm-modal-head { display:flex;align-items:center;justify-content:space-between;
+                 padding:16px 20px;border-bottom:1px solid #e5e7eb; }
+.pm-modal-title { font-weight:600;font-size:1rem; }
+.pm-modal-close { background:none;border:none;cursor:pointer;color:#6b7280;
+                  padding:4px 6px;border-radius:4px; }
+.pm-modal-close:hover { background:#f3f4f6; }
+.pm-modal-body { padding:20px; }
+.pm-modal-foot { padding:12px 20px;border-top:1px solid #e5e7eb;
+                 display:flex;justify-content:flex-end;gap:8px; }
+.pm-field-err  { color:#dc2626;font-size:.78rem;margin-top:4px;min-height:1rem; }
+.pm-modal-err  { margin-top:12px;padding:10px 14px;background:#fef2f2;
+                 border:1px solid #fecaca;border-radius:6px;
+                 color:#dc2626;font-size:.85rem; }
+.req { color:#dc2626; }
+.pm-modal[hidden], .pm-overlay[hidden] { display: none !important; }

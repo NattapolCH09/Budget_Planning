@@ -3,9 +3,12 @@ using Budget.Tips.Domain.Entities.Budget;
 
 namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 
+/// <summary>
+/// In-memory demo/dev-only implementation backed by a static singleton list.
+/// Not intended for production use.
+/// </summary>
 public sealed class InMemoryBudgetRepository : IBudgetRepository
 {
-    // ใช้ singleton list เฉพาะตอน dev/demo เท่านั้น
     private static readonly List<BudgetItem> _items = new();
     private static int ThaiYear(int add = 0) => DateTime.Now.Year + 543 + add;
 

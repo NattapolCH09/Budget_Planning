@@ -2,7 +2,7 @@
     'use strict';
 
     // ── Constants ─────────────────────────────────────────────────────────────
-    var POLL_INTERVAL_MS  = 1500;   // how often to ask the server for progress
+    var POLL_INTERVAL_MS  = 1500;
     var MAX_POLL_FAILURES = 5;      // consecutive network errors before giving up
 
     // ── State ─────────────────────────────────────────────────────────────────
@@ -12,7 +12,9 @@
     var _pollFailures = 0;       // consecutive network-error count
 
     // ── Date parser ───────────────────────────────────────────────────────────
-    // Accepts DD/MM/YYYY (Thai BE datepicker) or YYYY-MM-DD (ISO hidden input).
+    /**
+     * Accepts DD/MM/YYYY (Thai BE datepicker) or YYYY-MM-DD (ISO hidden input).
+     */
     function parseDate(str) {
         if (!str) return null;
         var parts = str.split('/');
@@ -125,7 +127,10 @@
         URL.revokeObjectURL(url);
     }
 
-    // ── HTML escape (used when inserting untrusted text as innerHTML) ─────────
+    // ── HTML escape ────────────────────────────────────────────────────────────
+    /**
+     * Used when inserting untrusted text as innerHTML.
+     */
     function escHtml(str) {
         return String(str)
             .replace(/&/g, '&amp;')
@@ -137,7 +142,7 @@
     // ── Polling ───────────────────────────────────────────────────────────────
     function startPolling(jobId) {
         _pollFailures = 0;
-        pollOnce(jobId);   // poll immediately, then on interval
+        pollOnce(jobId);
         _pollTimer = setInterval(function () { pollOnce(jobId); }, POLL_INTERVAL_MS);
     }
 
@@ -147,10 +152,10 @@
     }
 
     function pollOnce(jobId) {
-        if (_polling) return;   // skip tick if previous fetch is still in-flight
+        if (_polling) return;
         _polling = true;
 
-        fetch(window.apiUrl('Report/Progress/' + encodeURIComponent(jobId)), { credentials: 'same-origin' })
+        fetch(btApi.report.progress(jobId), { credentials: 'same-origin' })
             .then(function (r) {
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 return r.json();
@@ -187,7 +192,7 @@
     function downloadFile(jobId) {
         _modalStep.textContent = 'กำลังดาวน์โหลดไฟล์...';
 
-        fetch(window.apiUrl('Report/DownloadGenerated/' + encodeURIComponent(jobId)), { credentials: 'same-origin' })
+        fetch(btApi.report.downloadGenerated(jobId), { credentials: 'same-origin' })
             .then(function (r) {
                 if (!r.ok) {
                     return r.json()
@@ -224,10 +229,12 @@
     document.getElementById('reportForm').addEventListener('submit', function (e) {
         e.preventDefault();
 
-        if (_inFlight) return;   // block while a job is in progress
+        if (_inFlight) return;
 
-        // Client-side validation — fiscal-year dropdown is `required`, so the
-        // browser blocks empty submits. Just sanity-check that an integer landed.
+        /**
+         * Fiscal-year dropdown is `required`, so the browser blocks empty submits.
+         * Just sanity-check that an integer landed.
+         */
         var fyEl  = document.getElementById('fiscalYear');
         var fyErr = document.getElementById('fiscalYearErr');
         if (fyErr) fyErr.textContent = '';
@@ -239,7 +246,9 @@
             return;
         }
 
-        // Collect FormData before disabling inputs (includes the CSRF token)
+        /**
+         * Collect FormData before disabling inputs (includes the CSRF token).
+         */
         var formData = new FormData(this);
 
         _inFlight = true;
@@ -247,7 +256,7 @@
         resetModal();
         showModal();
 
-        fetch(window.apiUrl('Report/StartGenerate'), {
+        fetch(btApi.report.startGenerate(), {
             method:      'POST',
             body:        formData,
             credentials: 'same-origin'

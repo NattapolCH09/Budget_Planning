@@ -35,7 +35,20 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
 {
     private readonly IBudgetProjectRepository    _projects;
     private readonly IBudgetDepartmentRepository _departments;
+
+    /// <summary>
+    /// Base-year BUDGET must be scoped to the imported/web-app baseline FILE_IDs (see
+    /// <see cref="LoadBaseYearData"/>) — mirrors OracleDashboardRepository's parsing of the same key.
+    /// </summary>
     private readonly long[]                      _baselineFileIdsMain;
+
+    /// <summary>
+    /// Base-year ACTUAL must be scoped to the imported/web-app baseline FILE_IDs too (see
+    /// <see cref="LoadBaseYearData"/>) — same double-count risk as BUDGET once more than one actual
+    /// file exists for a period. Unlike <c>FileIdMain</c>, a missing/empty config key falls back to
+    /// the known baseline actual file 900001 instead of leaving the clause unscoped, so a
+    /// misconfiguration can never silently drop the FILE_ID scope entirely.
+    /// </summary>
     private readonly long[]                      _baselineFileIdsActual;
 
     public OracleChecklistRepository(
@@ -49,8 +62,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         _projects    = projects;
         _departments = departments;
 
-        // Base-year BUDGET must be scoped to the imported/web-app baseline FILE_IDs (see
-        // LoadBaseYearData) — mirrors OracleDashboardRepository's parsing of the same key.
         _baselineFileIdsMain = (cfg["BudgetBaseline:FileIdMain"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(s => long.TryParse(s, out var v) ? (long?)v : null)
@@ -63,11 +74,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
                 "BudgetBaseline:FileIdMain is missing/empty — LoadBaseYearData will sum " +
                 "BUDGET_SMARTREP_BUDGETDETAIL across ALL FILE_IDs, which double-counts old files.");
 
-        // Base-year ACTUAL must be scoped to the imported/web-app baseline FILE_IDs too (see
-        // LoadBaseYearData) — same double-count risk as BUDGET once more than one actual file
-        // exists for a period. Unlike FileIdMain above, a missing/empty config key falls back to
-        // the known baseline actual file 900001 instead of leaving the clause unscoped, so a
-        // misconfiguration can never silently drop the FILE_ID scope entirely.
         _baselineFileIdsActual = (cfg["BudgetBaseline:FileIdActual"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(s => long.TryParse(s, out var v) ? (long?)v : null)
@@ -84,6 +90,11 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         }
     }
 
+    /// <summary>
+    /// Runs the checklist report job: an async phase first (universe + dept metadata, quick,
+    /// runs on the caller thread), then a synchronous Oracle phase (requests/forecast/base-year
+    /// data + Excel generation) wrapped in <see cref="RunWithJobHandling"/> via <c>Task.Run</c>.
+    /// </summary>
     public async Task RunJobAsync(
         string                  jobId,
         DateOnly                start,
@@ -95,7 +106,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         var fy       = start.Year;
         var baseYear = fy - 1;
 
-        // ── Async phase: universe + dept metadata (quick, runs on caller thread) ──
         reporter.Update(jobId, 12, "LoadUniverse", "กำลังโหลดรายชื่อโครงการ...");
         var universe = await _projects.GetProjectsUpToYearAsync(null, fy, ct);
         var fileKeys = await _projects.GetFileScopedProjectKeysAsync(null, ct);
@@ -106,7 +116,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
             d => d.MapId,
             d => d.CurrentDeptCodes.FirstOrDefault() ?? "");
 
-        // ── Synchronous Oracle phase: wrapped in Task.Run via RunWithJobHandling ──
         await RunWithJobHandling(jobId, reporter, () =>
         {
             reporter.Update(jobId, 30, "LoadRequests", "กำลังโหลดคำของบประมาณ...");
@@ -131,7 +140,10 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         }, ct);
     }
 
-    // ── Query 1: FY requests (status + TOTAL_FORECAST; no JOINs — dept/project come from repos) ─
+    /// <summary>
+    /// Query 1: FY requests (status + TOTAL_FORECAST). No JOINs — dept/project data comes from
+    /// the repository layer instead.
+    /// </summary>
     private List<RawRequest> LoadRequestsForFy(int fy)
     {
         const string sql = @"
@@ -159,7 +171,7 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         return list;
     }
 
-    // ── Query 2: Y1/Y2/Y3 per request from REQUEST_DETAIL ───────────────────
+    /// <summary>Query 2: Y1/Y2/Y3 per request from REQUEST_DETAIL.</summary>
     private Dictionary<(long RequestId, int ForecastType), decimal> LoadForecastYears(
         List<long> requestIds)
     {
@@ -191,13 +203,16 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         return result;
     }
 
-    // ── Query 3a: base-year BUDGET from BUDGETDETAIL, FILE_ID-scoped (mirrors Dashboard's
-    // LoadCurrentYearBudgetGroupedAsync). VW_BUDGET_SR_ACC sums BUDGET_AMOUNT across ALL
-    // FILE_IDs (legacy + imported), which double-counts once both exist for the same period
-    // (e.g. 166,800 vs the correct 83,400 for MapId 59).
-    // ── Query 3b: base-year ACTUAL — same double-count risk as 3a. VW_BUDGET_SR_ACC sums
-    // ACTUAL_AMOUNT across ALL FILE_IDs and exposes no FILE_ID to filter on, so this reads
-    // ACTUALDETAIL directly, FILE_ID-scoped to BudgetBaseline:FileIdActual, mirroring 3a's shape.
+    /// <summary>
+    /// Loads base-year BUDGET and ACTUAL, FILE_ID-scoped to avoid double-counting.
+    /// Query 3a (BUDGET): reads BUDGETDETAIL directly (mirrors Dashboard's
+    /// LoadCurrentYearBudgetGroupedAsync); VW_BUDGET_SR_ACC sums BUDGET_AMOUNT across ALL FILE_IDs
+    /// (legacy + imported), which double-counts once both exist for the same period
+    /// (e.g. 166,800 vs the correct 83,400 for MapId 59).
+    /// Query 3b (ACTUAL): same double-count risk as 3a. VW_BUDGET_SR_ACC sums ACTUAL_AMOUNT across
+    /// ALL FILE_IDs and exposes no FILE_ID to filter on, so this reads ACTUALDETAIL directly,
+    /// FILE_ID-scoped to BudgetBaseline:FileIdActual, mirroring 3a's shape.
+    /// </summary>
     private Dictionary<(long MapId, string ProjectCode), (decimal Budget, decimal Actual)>
         LoadBaseYearData(int baseYear)
     {
@@ -266,7 +281,7 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         return result;
     }
 
-    // ── Assemble — mirrors GetBudgetOverviewHandler 3-way merge exactly ──────
+    /// <summary>Mirrors GetBudgetOverviewHandler's 3-way merge exactly.</summary>
     private static ChecklistReport Assemble(
         int                                                                          fy,
         int                                                                          baseYear,
@@ -378,7 +393,10 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
             groups.Sum(g => g.SubY3));
     }
 
-    // ── Row builder (mirrors GetBudgetOverviewHandler.BuildRow) ──────────────
+    /// <summary>
+    /// Mirrors GetBudgetOverviewHandler.BuildRow. Base-year lookup uses NVL(projectCode, 'BAU')
+    /// semantics on both sides of the join key.
+    /// </summary>
     private static ChecklistRow BuildChecklistRow(
         long                                                 mapId,
         string                                               deptName,
@@ -394,7 +412,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         var projCode    = type == "BAU" ? "BAU" : (projectCode ?? "");
         var displayName = type == "BAU" ? "BAU" : (projectName?.Trim().Length > 0 ? projectName.Trim() : projCode);
 
-        // Base-year lookup: NVL(projectCode, 'BAU') on both sides
         var baseKey = (mapId, string.IsNullOrEmpty(projectCode) ? "BAU" : projectCode.Trim().ToUpperInvariant());
         baseData.TryGetValue(baseKey, out var ba);
 
@@ -428,7 +445,10 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
             Y3:          y3);
     }
 
-    // ── Excel generator — 12 columns, full-year headers ───────────────────────
+    /// <summary>
+    /// Excel generator — 12 columns, full-year headers. Column layout: 1 Dept, 2 DeptCode,
+    /// 3 ProjCode, 4 Name, 5 Status, 6–12 the 7 amount columns.
+    /// </summary>
     private static byte[] GenerateExcel(ChecklistReport report)
     {
         ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -438,7 +458,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         ws.Cells.Style.Font.Name = "Tahoma";
         ws.Cells.Style.Font.Size = 9;
 
-        // Column widths: Dept | DeptCode | ProjCode | Name | Status | 7 × Amount
         ws.Column(1).Width = 28;
         ws.Column(2).Width = 14;
         ws.Column(3).Width = 14;
@@ -446,7 +465,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         ws.Column(5).Width = 14;
         for (var c = 6; c <= 12; c++) ws.Column(c).Width = 16;
 
-        // Row 1 — title (A:L = 12 cols)
         const int TotalCols = 12;
         ws.Cells[1, 1, 1, TotalCols].Merge = true;
         ws.Cells["A1"].Value               = $"Budget Checklist — ปีงบประมาณ {report.FiscalYear} (ปีฐาน: {report.BaseYear})";
@@ -454,10 +472,8 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         ws.Cells["A1"].Style.Font.Size     = 12;
         ws.Row(1).Height = 22;
 
-        // Row 2 — blank spacer
         ws.Row(2).Height = 6;
 
-        // Row 3 — column headers with full calendar years
         const int HeaderRow = 3;
         string[] headers =
         {
@@ -519,7 +535,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
                 firstInGroup = false;
             }
 
-            // Subtotal row: merge cols 1–5 for the label
             ws.Cells[row, 1, row, 5].Merge = true;
             ws.Cells[row, 1].Value         = $"รวม {group.DeptName}";
             var subLabel = ws.Cells[row, 1, row, 5];
@@ -537,7 +552,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
             row++;
         }
 
-        // Grand-total row
         ws.Cells[row, 1, row, 5].Merge = true;
         ws.Cells[row, 1].Value         = "TOTAL GROSS";
         var totalLabel = ws.Cells[row, 1, row, 5];
@@ -557,7 +571,8 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         return pkg.GetAsByteArray();
     }
 
-    // ── EPPlus helpers ────────────────────────────────────────────────────────
+    #region EPPlus helpers
+
     private static void SetAmt(
         ExcelWorksheet ws, int row, int col, decimal value, string fmt,
         bool bold = false, Color? fill = null, Color? fontColor = null)
@@ -583,11 +598,14 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         range.Style.Border.Right.Style  = ExcelBorderStyle.Thin;
     }
 
-    // ── Status helpers ────────────────────────────────────────────────────────
+    #endregion
+
+    #region Status helpers
 
     /// <summary>
     /// Maps a raw Oracle STATUS string to the friendly display label used in the checklist.
     /// Mirrors GetBudgetOverviewHandler.GroupOf but collapses IN_REVIEW + EDITING → "To Account".
+    /// Falls back to the raw value on any mapping error (defensive: schema drift or stale data).
     /// </summary>
     private static string FriendlyStatus(string? rawStatus, bool isWaiting)
     {
@@ -608,7 +626,7 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         }
         catch
         {
-            return rawStatus;   // defensive: schema drift or stale data
+            return rawStatus;
         }
     }
 
@@ -626,7 +644,10 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         return int.TryParse(digits, out var n) ? n : int.MaxValue;
     }
 
-    // ── DataRow helpers ───────────────────────────────────────────────────────
+    #endregion
+
+    #region DataRow helpers
+
     private static string Str(DataRow r, string col) =>
         r[col] is DBNull || r[col] is null ? "" : r[col].ToString()!.Trim();
 
@@ -639,7 +660,10 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
     private static decimal Dec(DataRow r, string col) =>
         r[col] is DBNull || r[col] is null ? 0m : Convert.ToDecimal(r[col]);
 
-    // ── Internal data model ───────────────────────────────────────────────────
+    #endregion
+
+    #region Internal data model
+
     private sealed record RawRequest(
         long    RequestId,
         long    MapId,
@@ -687,4 +711,6 @@ public sealed class OracleChecklistRepository : ConsolRequestReportRepositoryBas
         decimal TotalY1,
         decimal TotalY2,
         decimal TotalY3);
+
+    #endregion
 }

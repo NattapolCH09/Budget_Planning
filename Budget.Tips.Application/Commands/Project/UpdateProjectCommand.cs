@@ -18,6 +18,9 @@ public sealed class UpdateProjectCommandHandler : IRequestHandler<UpdateProjectC
 
     public UpdateProjectCommandHandler(IProjectManagementRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Locked once a SUBMITTED budget request (not Draft) references this project.
+    /// </summary>
     public async Task Handle(UpdateProjectCommand cmd, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(cmd.ProjectCode))
@@ -26,7 +29,6 @@ public sealed class UpdateProjectCommandHandler : IRequestHandler<UpdateProjectC
         if (string.IsNullOrWhiteSpace(cmd.ProjectName))
             throw new ArgumentException("Project name is required.", nameof(cmd.ProjectName));
 
-        // Locked once a SUBMITTED budget request (not Draft) references this project.
         if (await _repo.IsProjectInUseAsync(cmd.ProjectCode, ct))
             throw new InvalidOperationException(
                 "โปรเจกต์นี้ส่งงบประมาณแล้ว — แก้ไขชื่อไม่ได้");

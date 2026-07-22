@@ -5,12 +5,15 @@ using Microsoft.Extensions.Options;
 
 namespace Budget.Tips.Application.Queries.Dashboard;
 
+/// <param name="ScopeMapIds">Null = all (Reviewer/Admin); list = only those depts (Drafter).</param>
+/// <param name="BudgetTypeFilter">"BAU" | "PROJECT" | null = all.</param>
+/// <param name="StatusFilter">BudgetStatusGroup key; null/"ALL"/unknown = every status.</param>
 public sealed record GetDashboardSummaryQuery(
     int                  FiscalYear,
-    IReadOnlyList<long>? ScopeMapIds,      // null = all (Reviewer/Admin); list = only those depts (Drafter)
-    string?              BudgetTypeFilter,  // "BAU" | "PROJECT" | null = all
+    IReadOnlyList<long>? ScopeMapIds,
+    string?              BudgetTypeFilter,
     string?              ProjectCode,
-    string?              StatusFilter)      // BudgetStatusGroup key; null/"ALL"/unknown = every status
+    string?              StatusFilter)
     : IRequest<DashboardSummaryVm>;
 
 public sealed class GetDashboardSummaryQueryHandler
@@ -48,7 +51,8 @@ public sealed class GetDashboardSummaryQueryHandler
         var actualMon = raw.ActualByMonth;
         var foreYear  = raw.ForecastYear;
 
-        // ── Y1/Y2/Y3 per-request lookup ─────────────────────────────────────
+        #region Y1/Y2/Y3 per-request lookup
+
         var y1Map = foreYear
             .Where(r => r.ForecastType == 1)
             .ToDictionary(r => r.RequestId, r => r.Amount);
@@ -59,7 +63,10 @@ public sealed class GetDashboardSummaryQueryHandler
             .Where(r => r.ForecastType == 3)
             .ToDictionary(r => r.RequestId, r => r.Amount);
 
-        // ── KPIs ─────────────────────────────────────────────────────────────
+        #endregion
+
+        #region KPIs
+
         // All four cards represent the CURRENT year = q.FiscalYear − 1 (P2 encoding: a
         // request filed under FISCAL_YEAR=fy books its current-year line at
         // FORECAST_TYPE=0 / PERIOD_YEAR=fy−1 — see CLAUDE.md §7.1 L6 and
@@ -79,7 +86,10 @@ public sealed class GetDashboardSummaryQueryHandler
         var projCount = requests.Count(r =>
             !string.Equals(r.BudgetType, "BAU", StringComparison.OrdinalIgnoreCase));
 
-        // ── Multi-year cards ─────────────────────────────────────────────────
+        #endregion
+
+        #region Multi-year cards
+
         // Shows Y1-Y3 only (fy, fy+1, fy+2) — Y0 (fy-1) is intentionally omitted here.
         // Same P2 encoding as REQUEST_DETAIL.FORECAST_TYPE (see LoadForecastYearsAsync):
         // FT=1 → fy (the year actually being requested), FT=2 → fy+1, FT=3 → fy+2.
@@ -96,7 +106,10 @@ public sealed class GetDashboardSummaryQueryHandler
             new DashMultiYearItemVm($"{fy + 2}", fy + 2, y3, "Planned"),
         };
 
-        // ── DeptStack (BAU vs Project budget per department) ─────────────────
+        #endregion
+
+        #region DeptStack (BAU vs Project budget per department)
+
         var deptStack = requests
             .GroupBy(r => (r.MapId, r.DeptName))
             .Select(g => new DashDeptStackVm(
@@ -109,25 +122,27 @@ public sealed class GetDashboardSummaryQueryHandler
             .OrderBy(d => d.DeptName)
             .ToList();
 
-        // ── Monthly series ───────────────────────────────────────────────────
+        #endregion
+
+        #region Monthly series
+
         var monthlyActual = new decimal[12];
         foreach (var row in actualMon)
             if (row.PeriodMonth >= 1 && row.PeriodMonth <= 12)
                 monthlyActual[row.PeriodMonth - 1] += row.ActualAmount;
 
-        // ── Table rows — merge universe + existing requests ──────────────────────
-        // ScopeMapIds is already the right list for GetProjectsUpToYearAsync:
-        // null = all depts (Reviewer/Admin), non-null = only the Drafter's depts.
+        #endregion
+
+        #region Table rows — merge universe + existing requests
+
         var projScope = q.ScopeMapIds;
 
-        // Fetch project universe and file-scope keys in parallel.
         var universeTask = _projects.GetProjectsUpToYearAsync(projScope, q.FiscalYear, ct);
         var fileKeysTask = _projects.GetFileScopedProjectKeysAsync(projScope, ct);
         await Task.WhenAll(universeTask, fileKeysTask);
         var universe = universeTask.Result;
         var fileKeys = fileKeysTask.Result;
 
-        // Department name lookup from the already-fetched dept list.
         var deptLookup = raw.Departments.ToDictionary(d => d.MapId, d => d.DeptName);
         string DeptNameOf(long mapId) => deptLookup.TryGetValue(mapId, out var n) ? n : mapId.ToString();
 
@@ -140,7 +155,6 @@ public sealed class GetDashboardSummaryQueryHandler
             mapId + "|" + type + "|" +
             (string.IsNullOrEmpty(code) ? "" : code.Trim().ToUpperInvariant());
 
-        // Build request lookup by merge key.
         var reqByKey = new Dictionary<string, DashRequestRow>();
         foreach (var r in requests)
         {
@@ -186,7 +200,6 @@ public sealed class GetDashboardSummaryQueryHandler
         var metaRows = new List<(long MapId, string? ProjectCode, DashTableRowVm Row)>();
         var consumed  = new HashSet<string>();
 
-        // 3a. Project rows from the universe.
         foreach (var p in universe.Where(p => NormType(p.BudgetType) == "Project"))
         {
             var key = RowKey(p.MapId, "Project", p.ProjectCode);
@@ -196,7 +209,6 @@ public sealed class GetDashboardSummaryQueryHandler
                 MakeDashRow(p.MapId, DeptNameOf(p.MapId), "Project", p.ProjectCode, p.ProjectName, req)));
         }
 
-        // 3b. BAU rows — one per dept with BAU activity ≤ fy.
         foreach (var mapId in universe
                      .Where(p => NormType(p.BudgetType) == "BAU")
                      .Select(p => p.MapId)
@@ -209,7 +221,7 @@ public sealed class GetDashboardSummaryQueryHandler
                 MakeDashRow(mapId, DeptNameOf(mapId), "BAU", null, null, req)));
         }
 
-        // 3c. Existing requests whose project is absent from the universe — never drop.
+        // Existing requests whose project is absent from the universe — never drop.
         foreach (var (key, r) in reqByKey)
         {
             if (!consumed.Add(key)) continue;
@@ -220,7 +232,7 @@ public sealed class GetDashboardSummaryQueryHandler
                     rType == "BAU" ? null : r.ProjectCode, r)));
         }
 
-        // 3d. File-scope filter — only when baseline FILE_IDs are configured (null = no filter).
+        // File-scope filter — only when baseline FILE_IDs are configured (null = no filter).
         IEnumerable<(long MapId, string? ProjectCode, DashTableRowVm Row)> scoped = metaRows;
         if (fileKeys is not null)
         {
@@ -250,10 +262,17 @@ public sealed class GetDashboardSummaryQueryHandler
             .Select(t => t.Row)
             .ToList();
 
-        // ── Project dropdown options (from VW_BUDGET_SR_PROJECT_BY_YEAR, not requests) ──
+        #endregion
+
+        #region Project dropdown options (from VW_BUDGET_SR_PROJECT_BY_YEAR, not requests)
+
         var projects = raw.Projects
             .Select(p => new DashProjOptionVm(p.Code, p.Name ?? p.Code))
             .ToList();
+
+        #endregion
+
+        #region Fiscal years
 
         // ── Fiscal years come from FiscalCalendarOptions — same source as
         //    BudgetController.GetMetadataAsync so the dropdowns stay in sync.
@@ -262,7 +281,10 @@ public sealed class GetDashboardSummaryQueryHandler
         var fiscalYears = _fyOpts.ResolveAvailableYears();
         var currentYear = _fyOpts.DefaultFiscalYear;
 
-        // ── Department dropdown ──────────────────────────────────────────────
+        #endregion
+
+        #region Department dropdown
+
         // Drafter: narrow to their own department(s) only (supports multi-dept Drafters).
         // Reviewer/Admin: ScopeMapIds is null → show all departments.
         var deptSource = q.ScopeMapIds is not null
@@ -272,6 +294,8 @@ public sealed class GetDashboardSummaryQueryHandler
             .Select(d => new DashDeptOptionVm(d.MapId, d.DeptName))
             .OrderBy(d => d.Name)
             .ToList();
+
+        #endregion
 
         return new DashboardSummaryVm
         {

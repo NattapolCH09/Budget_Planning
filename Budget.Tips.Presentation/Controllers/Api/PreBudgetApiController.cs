@@ -25,9 +25,10 @@ public sealed class PreBudgetApiController : ControllerBase
 
     public PreBudgetApiController(IMediator med) => _med = med;
 
-    // ── DTOs (incoming JSON) ────────────────────────────────────
-    // DepartmentCode is intentionally absent — the repository resolves it
-    // from BUDGET_REQUEST so the staging row always matches its parent.
+    /// <summary>
+    /// DepartmentCode is intentionally absent — the repository resolves it
+    /// from BUDGET_REQUEST so the staging row always matches its parent.
+    /// </summary>
     public sealed record AddPreBudgetRequest(
         long     BudgetRequestId,
         string   AssetName,
@@ -43,7 +44,6 @@ public sealed class PreBudgetApiController : ControllerBase
         int      DurationYears,
         decimal  Amount);
 
-    // ── POST /api/pre-budget ────────────────────────────────────
     [HttpPost]
     public async Task<IActionResult> Create(
         [FromBody] AddPreBudgetRequest body, CancellationToken ct)
@@ -67,7 +67,6 @@ public sealed class PreBudgetApiController : ControllerBase
         }
     }
 
-    // ── PUT /api/pre-budget/{id} ────────────────────────────────
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(
         long id, [FromBody] UpdatePreBudgetRequest body, CancellationToken ct)
@@ -95,7 +94,6 @@ public sealed class PreBudgetApiController : ControllerBase
         }
     }
 
-    // ── DELETE /api/pre-budget/{id} ─────────────────────────────
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> Delete(long id, CancellationToken ct)
     {
@@ -111,7 +109,6 @@ public sealed class PreBudgetApiController : ControllerBase
         }
     }
 
-    // ── GET /api/pre-budget/{id} ────────────────────────────────
     [HttpGet("{id:long}")]
     public async Task<ActionResult<PreBudgetEntryVm>> GetById(long id, CancellationToken ct)
     {
@@ -119,7 +116,6 @@ public sealed class PreBudgetApiController : ControllerBase
         return vm is null ? NotFound() : Ok(vm);
     }
 
-    // ── GET /api/pre-budget/by-request/{requestId} ──────────────
     [HttpGet("by-request/{requestId:long}")]
     public async Task<ActionResult<IReadOnlyList<PreBudgetEntryVm>>> GetByRequest(
         long requestId, CancellationToken ct)
@@ -128,7 +124,6 @@ public sealed class PreBudgetApiController : ControllerBase
         return Ok(list);
     }
 
-    // ── helpers ──────────────────────────────────────────────────
     private string ResolveActionBy()
         => User.Identity?.Name is { Length: > 0 } name ? name : "system";
 }

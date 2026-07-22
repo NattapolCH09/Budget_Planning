@@ -12,41 +12,44 @@ public static class BudgetKpiCalculator
     /// <summary>Snapshot of the six KPI values.</summary>
     public sealed record Result(int Total, int Draft, int InReview, int Editing, int Revise, int Approved, int Rejected);
 
-    // ── Status groups ────────────────────────────────────────────────────────
-    // "Draft" card  : editable / not-yet-submitted states
+    /// <summary>"Draft" card: editable / not-yet-submitted states.</summary>
     private static readonly BudgetStatus[] DraftStatuses =
         { BudgetStatus.Draft };
 
-    // "In Review" card : waiting for a reviewer decision on a normal submission.
 #pragma warning disable CS0618   // WaitApprove is Obsolete — still valid for old rows
+    /// <summary>"In Review" card: waiting for a reviewer decision on a normal submission.</summary>
     private static readonly BudgetStatus[] InReviewStatuses =
         { BudgetStatus.Pending, BudgetStatus.WaitApprove };
 #pragma warning restore CS0618
 
-    // "Editing" card : reviewer approved the revision request; drafter is actively editing.
-    //   Distinct from Draft/Revise because the change was formally authorised.
+    /// <summary>
+    /// "Editing" card: reviewer approved the revision request; drafter is actively editing.
+    /// Distinct from Draft/Revise because the change was formally authorised.
+    /// </summary>
     private static readonly BudgetStatus[] EditingStatuses =
         { BudgetStatus.Editing };
 
-    // "Revise" card : a pending edit request (ขอแก้ไข) awaiting a reviewer decision. Its own
-    //   bucket, not folded into InReview — it needs a DIFFERENT reviewer action
-    //   (approve-revise/deny-revise, not confirm/reject), so it must be visible separately even
-    //   though it's still conceptually "with the reviewer" and never falls back to Draft.
+    /// <summary>
+    /// "Revise" card: a pending edit request (ขอแก้ไข) awaiting a reviewer decision. Its own
+    /// bucket, not folded into InReview — it needs a DIFFERENT reviewer action
+    /// (approve-revise/deny-revise, not confirm/reject), so it must be visible separately even
+    /// though it's still conceptually "with the reviewer" and never falls back to Draft.
+    /// </summary>
     private static readonly BudgetStatus[] ReviseStatuses =
         { BudgetStatus.Revise };
 
-    // "Approved" card : positively-decided states — Confirmed (reviewer approved) +
-    //                   Approved (final approver blessed).  Both count as "green".
 #pragma warning disable CS0618
+    /// <summary>
+    /// "Approved" card: positively-decided states — Confirmed (reviewer approved) + Approved
+    /// (final approver blessed). Both count as "green".
+    /// </summary>
     private static readonly BudgetStatus[] ApprovedStatuses =
         { BudgetStatus.Confirmed, BudgetStatus.Approved };
 #pragma warning restore CS0618
 
-    // "Rejected" card : negatively-decided or abandoned states
+    /// <summary>"Rejected" card: negatively-decided or abandoned states.</summary>
     private static readonly BudgetStatus[] RejectedStatuses =
         { BudgetStatus.Fail, BudgetStatus.Cancelled };
-
-    // ── Public API ───────────────────────────────────────────────────────────
 
     /// <summary>
     /// Computes KPI counts from a list of budget-request view-models.

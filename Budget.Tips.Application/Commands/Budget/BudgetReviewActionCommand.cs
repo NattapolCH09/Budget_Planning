@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Budget.Tips.Application.Commands.Budget;
 
+/// <summary>Drives all 7 review actions in the budget approval workflow.</summary>
+/// <param name="Action">"confirm" | "reject" | "open-edit" | "req-edit" | "approve-revise" | "deny-revise" | "req-revise".</param>
 public sealed record BudgetReviewActionCommand(
     long    RequestId,
-    string  Action,    // "confirm" | "reject" | "open-edit" | "req-edit" | "approve-revise" | "deny-revise" | "req-revise"
+    string  Action,
     string  ActionBy,
     string? Remark) : IRequest;
 
@@ -34,8 +36,12 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
         _logger        = logger;
     }
 
-    // Actions that trigger a mail notification after a successful forward transition.
-    // confirm/reject/approve-revise/deny-revise stay silent (see Prompt 1B).
+    #region Status transition tables
+
+    /// <summary>
+    /// Actions that trigger a mail notification after a successful forward transition.
+    /// confirm/reject/approve-revise/deny-revise stay silent.
+    /// </summary>
     private static readonly Dictionary<string, MailEvent> _notifyEvents =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -44,13 +50,17 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
             ["req-revise"] = MailEvent.ReqRevise,
         };
 
-    // Keyed by action name (case-insensitive). Values are domain enum pairs —
-    // BudgetRequestStatusOracle.ToDbString converts them to Oracle wire strings at write time.
-    // Editing is a valid Oracle status (9th value; DBA expanded the constraint), so the
-    // edit paths below persist fine. Two ways a To-Account (Pending) item reaches Editing:
-    //   open-edit = reviewer sends it straight back to edit  (Pending → Editing, authoritative)
-    //   req-edit  = drafter requests edit before approval    (Pending → Revise → reviewer
-    //               approves → Editing). Gated: reviewer decides on the Revise request.
+    /// <summary>
+    /// Keyed by action name (case-insensitive). Values are domain enum pairs —
+    /// <c>BudgetRequestStatusOracle.ToDbString</c> converts them to Oracle wire strings at write
+    /// time. Editing is a valid Oracle status (9th value; DBA expanded the constraint), so the
+    /// edit paths below persist fine. Two ways a To-Account (Pending) item reaches Editing:
+    /// <list type="bullet">
+    ///   <item>open-edit = reviewer sends it straight back to edit (Pending → Editing, authoritative)</item>
+    ///   <item>req-edit = drafter requests edit before approval (Pending → Revise → reviewer
+    ///   approves → Editing). Gated: reviewer decides on the Revise request.</item>
+    /// </list>
+    /// </summary>
     private static readonly Dictionary<string, (BudgetStatus From, BudgetStatus To)> _transitions =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -63,23 +73,27 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
             ["req-revise"]     = (BudgetStatus.Confirmed, BudgetStatus.Revise),
         };
 
-    // Reject-type actions: instead of the fixed To above, they revert the request to the
-    // status it held before the current one (derived from history) and log the event as
-    // "Rejected". No request stays in a sticky Rejected/Fail state. The From-status in
-    // _transitions is still used as the guard (reject ⇐ Pending, deny-revise ⇐ Revise).
-    // NB deny-revise reverts to whatever preceded Revise — Confirmed for a post-approval
-    // req-revise, or Pending (To Account) for a pre-approval req-edit — resolved via history.
-    // open-edit is NOT here: it is a forward transition to Editing, not a rejection.
+    /// <summary>
+    /// Reject-type actions: instead of the fixed To-status above, they revert the request to the
+    /// status it held before the current one (derived from history) and log the event as
+    /// "Rejected". No request stays in a sticky Rejected/Fail state. The From-status in
+    /// <see cref="_transitions"/> is still used as the guard (reject ⇐ Pending, deny-revise ⇐
+    /// Revise). NB deny-revise reverts to whatever preceded Revise — Confirmed for a
+    /// post-approval req-revise, or Pending (To Account) for a pre-approval req-edit — resolved
+    /// via history. open-edit is NOT here: it is a forward transition to Editing, not a rejection.
+    /// </summary>
     private static readonly HashSet<string> _rejectActions =
         new(StringComparer.OrdinalIgnoreCase) { "reject", "deny-revise" };
 
-    // Fallback revert target when the request has no history to derive the prior status from.
+    /// <summary>Fallback revert target when the request has no history to derive the prior status from.</summary>
     private static readonly Dictionary<string, BudgetStatus> _rejectFallback =
         new(StringComparer.OrdinalIgnoreCase)
         {
             ["reject"]      = BudgetStatus.Draft,
             ["deny-revise"] = BudgetStatus.Confirmed,
         };
+
+    #endregion
 
     public async Task Handle(BudgetReviewActionCommand cmd, CancellationToken ct)
     {
@@ -97,10 +111,6 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
                 $"Action '{cmd.Action}' requires status '{t.From}' " +
                 $"but current is '{current}' (Oracle: '{rawStatus}').");
 
-        // ── Reject actions: revert to the previous status, record "Rejected" in history ──
-        // No request ends in a sticky Rejected/Fail state — it returns to where it was
-        // (Pending→prior status, Revise→Confirmed) and the rejection is captured as one
-        // history row whose TO_STATUS is "Rejected". See BudgetRequestStatusOracle / §workflow.
         if (_rejectActions.Contains(cmd.Action))
         {
             var prevRaw  = await _repo.GetPreviousStatusAsync(cmd.RequestId, ct);
@@ -148,11 +158,14 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
         }
     }
 
-    // ── Approved snapshot ────────────────────────────────────────────────────
-    // Copies the approved request's REQUEST_DETAIL lines into
-    // BUDGET_SMARTREP_REQ_DTL_APV so the request-based Consol report can read the
-    // point-in-time approved budget. Defensive like the promotes above: the status
-    // transition is already committed, so a snapshot failure is logged, not fatal.
+    #region Confirm-only promotion & snapshot helpers
+
+    /// <summary>
+    /// Copies the approved request's REQUEST_DETAIL lines into BUDGET_SMARTREP_REQ_DTL_APV so
+    /// the request-based Consol report can read the point-in-time approved budget. Defensive
+    /// like the promotes above: the status transition is already committed, so a snapshot
+    /// failure is logged, not fatal.
+    /// </summary>
     private async Task SnapshotApprovedRequestAsync(long requestId, string actionBy, CancellationToken ct)
     {
         try
@@ -172,15 +185,13 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
         }
     }
 
-    // ── Pre Budget → ASSETDETAIL promote ────────────────────────────────────
-    //
-    // Same defensive wrapper as PromoteToForecastAsync — if the request has
-    // no Pre Budget entries (typical for OPEX-only requests, or test data),
-    // PromoteToAssetDetailAsync returns 0 rows merged and we log it. If the
-    // Pre Budget table doesn't yet exist (DBA hasn't applied Step 0 of the
-    // Phase 2 prompt), the call throws an OracleException — we catch and log
-    // rather than failing the whole confirm, because the OPEX promote that
-    // ran just before is already committed.
+    /// <summary>
+    /// Same defensive wrapper as <see cref="PromoteToForecastAsync"/> — if the request has no Pre
+    /// Budget entries (typical for OPEX-only requests, or test data), this returns 0 rows merged
+    /// and logs it. If the Pre Budget table doesn't exist yet, the call throws an OracleException
+    /// — caught and logged rather than failing the whole confirm, because the OPEX promote that
+    /// ran just before is already committed.
+    /// </summary>
     private async Task PromoteToAssetDetailAsync(long requestId, string actionBy, CancellationToken ct)
     {
         try
@@ -200,21 +211,17 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
         }
     }
 
-    // ── Defensive promote wrapper ────────────────────────────────────────────
-    //
-    // In test mode the user may click "ยืนยัน" on a request whose Oracle
-    // REQUEST_ID exists in BUDGET_SMARTREP_BUDGET_REQUEST (so the status check
-    // passes) but has NO REQUEST_DETAIL rows — either because it is a manually
-    // crafted test URL (e.g. /Budget/Detail/00000000-0000-0000-0000-000000000003)
-    // or because the detail lines were never submitted.
-    //
-    // In that situation SP_CONFIRM_BUDGET_REQUEST throws an OracleException.
-    // The status transition has already been committed at this point, so we log
-    // a warning and skip the promote rather than bubbling an unhandled 500.
-    //
-    // Real production requests (created through the wizard) always have at least
-    // one REQUEST_DETAIL row, so the proc succeeds and this path is never hit.
-
+    /// <summary>
+    /// In test mode the user may click "ยืนยัน" on a request whose Oracle REQUEST_ID exists in
+    /// BUDGET_SMARTREP_BUDGET_REQUEST (so the status check passes) but has NO REQUEST_DETAIL rows
+    /// — either because it is a manually crafted test URL (e.g.
+    /// /Budget/Detail/00000000-0000-0000-0000-000000000003) or because the detail lines were
+    /// never submitted. In that situation SP_CONFIRM_BUDGET_REQUEST throws an OracleException.
+    /// The status transition has already been committed at this point, so we log a warning and
+    /// skip the promote rather than bubbling an unhandled 500. Real production requests (created
+    /// through the wizard) always have at least one REQUEST_DETAIL row, so the proc succeeds and
+    /// this path is never hit.
+    /// </summary>
     private async Task PromoteToForecastAsync(long requestId, string actionBy, CancellationToken ct)
     {
         try
@@ -226,9 +233,6 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
         }
         catch (Exception ex)
         {
-            // Most likely cause: no REQUEST_DETAIL rows exist for this request
-            // (manually constructed test URL or mock data without detail lines).
-            // The status update already succeeded — log and skip promote gracefully.
             _logger.LogWarning(
                 ex,
                 "Skipping FORECASTDETAIL promotion for REQUEST_ID={RequestId} — " +
@@ -236,4 +240,6 @@ public sealed class BudgetReviewActionHandler : IRequestHandler<BudgetReviewActi
                 requestId);
         }
     }
+
+    #endregion
 }

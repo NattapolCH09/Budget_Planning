@@ -1,5 +1,5 @@
 ﻿using MediatR;
-using Budget.Tips.Application.Budget.Dtos;
+using Budget.Tips.Application.ViewModels.Budget;
 
 namespace Budget.Tips.Application.Budget.Queries;
 

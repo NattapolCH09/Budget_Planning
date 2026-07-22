@@ -5,8 +5,10 @@ public class TIPModel
     public bool LoginStatus { get; set; }
     public string? EmployeeId { get; set; }
     public string? EmployeeName { get; set; }
-    public string? EmployeePosition { get; set; }   // Admin/User/IT/...
-    public string? EmployeeDepartment { get; set; } // จาก DN: OU แรก
+    /// <summary>Admin/User/IT/...</summary>
+    public string? EmployeePosition { get; set; }
+    /// <summary>จาก DN: OU แรก</summary>
+    public string? EmployeeDepartment { get; set; }
     public bool IsDebug { get; set; }
     public List<string> Result { get; set; } = new();
     public string? ErrorMsg { get; set; }

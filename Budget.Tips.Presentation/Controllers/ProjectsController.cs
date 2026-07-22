@@ -41,7 +41,7 @@ public sealed class ProjectsController : Controller
         return suppliedMapId;
     }
 
-    // ── Razor views ───────────────────────────────────────────────────────────
+    #region Razor Views
 
     [HttpGet("")]
     public IActionResult Index() => View();
@@ -54,7 +54,9 @@ public sealed class ProjectsController : Controller
         return View(vm);
     }
 
-    // ── JSON API: read ────────────────────────────────────────────────────────
+    #endregion
+
+    #region JSON API - Read
 
     [HttpGet("/api/projects")]
     public async Task<IActionResult> GetList(CancellationToken ct)
@@ -63,7 +65,9 @@ public sealed class ProjectsController : Controller
         return Ok(vm.Items);
     }
 
-    // ── JSON API: write ───────────────────────────────────────────────────────
+    #endregion
+
+    #region JSON API - Write
 
     /// <summary>Case A — Create a brand-new project with its first department assignment.</summary>
     [HttpPost("/api/projects")]
@@ -142,7 +146,9 @@ public sealed class ProjectsController : Controller
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 
-    // ── Form POST endpoints (SweetAlert AJAX — anti-forgery protected) ───────
+    #endregion
+
+    #region Form POST Endpoints — SweetAlert AJAX (Anti-Forgery Protected)
 
     [HttpPost("Delete")]
     [ValidateAntiForgeryToken]
@@ -176,14 +182,17 @@ public sealed class ProjectsController : Controller
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 
+    /// <summary>
+    /// Update PROJECT_NAME (cascades to all rows for this code). <paramref name="budgetType"/>
+    /// is part of the composite PK — updating it would be a CASCADE operation — so this phase
+    /// accepts it but does not apply it; only PROJECT_NAME is updated.
+    /// </summary>
     [HttpPost("Update")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateProjectForm(
         [FromForm] string projectCode, [FromForm] string projectName,
         [FromForm] string? budgetType, CancellationToken ct)
     {
-        // budgetType is part of the composite PK — updating it is a CASCADE operation.
-        // This phase only updates PROJECT_NAME; budgetType is accepted but not applied.
         var updatedBy = User.Identity?.Name ?? "system";
         try
         {
@@ -210,7 +219,9 @@ public sealed class ProjectsController : Controller
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 
-    // ── JSON API: auto-code project management (Budget Overview "จัดการ Project") ──
+    #endregion
+
+    #region Auto-Code Project Management (Budget Overview "จัดการ Project")
 
     /// <summary>List existing Project-codes for a department + fiscal year (modal search).</summary>
     [HttpGet("/api/projects/manage")]
@@ -243,7 +254,6 @@ public sealed class ProjectsController : Controller
         var createdBy = User.Identity?.Name ?? "system";
         try
         {
-            // FiscalYear is forced server-side; any client value is ignored.
             var code = await _sender.Send(new CreateAutoProjectCommand(
                 ResolveTargetMapId(req.MapId), req.ProjectName, ForcedFiscalYear, createdBy), ct);
             return Ok(new { projectCode = code });
@@ -252,11 +262,15 @@ public sealed class ProjectsController : Controller
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 
-    // ── Request body records ──────────────────────────────────────────────────
+    #endregion
+
+    #region Request Body Records
 
     public sealed record CreateProjectRequest(string ProjectCode, string ProjectName, long MapId);
 
     public sealed record CreateAutoProjectRequest(long MapId, string ProjectName);
     public sealed record AddDeptRequest(long MapId);
     public sealed record UpdateProjectRequest(string ProjectName);
+
+    #endregion
 }

@@ -20,13 +20,13 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
     private static readonly string[] AssetCodes =
         { "10604001", "10605001", "10606001", "10607001", "10608001", "10701001" };
 
-    // Fixed asset-group titles (rows match AssetCodes order) — from the reference template.
+    /// <summary>Fixed asset-group titles (rows match AssetCodes order) — from the reference template.</summary>
     private static readonly string[] AssetTitles =
     {
         "1.เครื่องใช้สำนักงาน", "2.เฟอร์นิเจอร์ และเครื่องตกแต่งสำนักงาน ", "3.เครื่องคอมพิวเตอร์(HW)",
         "4.ส่วนปรับปรุงตามสัญญาเช่า", "5.ระบบสัญญาณเครือข่ายและไฟฟ้า", "6.โปรแกรมคอมพิวเตอร์ (SW)"
     };
-    // Fixed brain contract-type group titles — from the reference template.
+    /// <summary>Fixed brain contract-type group titles — from the reference template.</summary>
     private static readonly string[] BrainTitles =
     {
         "1.ค่าเช่าบริการระบบงาน, อุปกรณ์คอมพิวเตอร์, เครือข่ายและค่าติดตั้ง",
@@ -55,18 +55,15 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
 
     public async Task<RequestReportData?> LoadAsync(long requestId, CancellationToken ct = default)
     {
-        // 1. Header
         var header = await LoadHeaderAsync(requestId, ct);
         if (header is null) return null;
         var (mapId, fiscalYear, budgetType, projectCode) = header.Value;
 
-        // 2. Dept code/name + project name (project name via the tested wizard-repo helper)
         var (deptName, deptCode, deptCodes) = await LoadDeptAsync(mapId, ct);
         var projectName = string.IsNullOrEmpty(projectCode)
             ? null
             : await _wizardRepo.GetProjectNameAsync(deptCodes, projectCode!, ct);
 
-        // 3. Oracle baseline (Budget Y0 + Actual Y0 per account×month)
         var baseIdx = new Dictionary<(string, int), (decimal Budget, decimal Actual)>();
         try
         {
@@ -79,12 +76,10 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
             _logger.LogWarning(ex, "RequestReport: baseline load failed for REQUEST_ID={Rid} — Budget/Actual will be 0", requestId);
         }
 
-        // 4. REQUEST_DETAIL lines, indexed by (account, month, forecastType) and (account, item)
         var lines = await LoadLinesAsync(requestId, ct);
         decimal Plan(string acc, int m, int ft) =>
             lines.Where(l => l.Acc == acc && l.Month == m && l.Ft == ft).Sum(l => l.Amount);
 
-        // 5. Account master
         var accounts = await _accountRepo.GetAllAsync(ct);
 
         // ── OPEX accounts (expense chart, every account, ordered) ──
@@ -126,7 +121,10 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
             assetAcc, opex, brainGroups, assetGroups);
     }
 
-    // Per-account values: budget = Σ baseline BudgetY0; M0 = actual(mo1-6)+forecast FT0(mo7-12); M1/M2/M3 = FT1/2/3.
+    /// <summary>
+    /// Per-account values: budget = Σ baseline BudgetY0; M0 = actual(mo1-6)+forecast FT0(mo7-12);
+    /// M1/M2/M3 = FT1/2/3.
+    /// </summary>
     private static ReportValues BuildValues(string acc,
         Dictionary<(string, int), (decimal Budget, decimal Actual)> baseIdx,
         Func<string, int, int, decimal> plan)
@@ -136,7 +134,7 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
         {
             baseIdx.TryGetValue((acc, m), out var b);
             budget   += b.Budget;
-            m0[m - 1] = m <= 6 ? b.Actual : plan(acc, m, 0);  // mo1-6 actual, mo7-12 FT0 forecast
+            m0[m - 1] = m <= 6 ? b.Actual : plan(acc, m, 0);
             m1[m - 1] = plan(acc, m, 1);
             m2[m - 1] = plan(acc, m, 2);
             m3[m - 1] = plan(acc, m, 3);
@@ -144,7 +142,7 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
         return new ReportValues(budget, m0, m1, m2, m3);
     }
 
-    // Brain/asset items grouped by distinct ITEM_NAME; monthly = FORECAST_TYPE 0/1/2/3.
+    /// <summary>Brain/asset items grouped by distinct ITEM_NAME; monthly = FORECAST_TYPE 0/1/2/3.</summary>
     private static List<ReportNamedRow> BuildItems(IEnumerable<Line> lines) =>
         lines.Where(l => !string.IsNullOrWhiteSpace(l.Item))
              .GroupBy(l => l.Item!)
@@ -160,7 +158,8 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
                  return new ReportNamedRow(g.Key, new ReportValues(0m, m0, m1, m2, m3));
              }).ToList();
 
-    // ── Oracle loaders ─────────────────────────────────────────────────────────
+    #region Oracle loaders
+
     private async Task<(long MapId, int Fy, string BudgetType, string? ProjectCode)?> LoadHeaderAsync(long rid, CancellationToken ct)
     {
         const string sql = @"SELECT MAP_ID, FISCAL_YEAR, BUDGET_TYPE, PROJECT_CODE
@@ -251,4 +250,6 @@ public sealed class OracleRequestReportDataSource : IRequestReportDataSource
     }
 
     private sealed record Line(string Acc, int Month, int Ft, decimal Amount, string? Item);
+
+    #endregion
 }

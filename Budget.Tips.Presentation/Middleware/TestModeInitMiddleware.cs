@@ -10,8 +10,8 @@ namespace Budget.Tips.Presentation.Middleware;
 ///
 /// Runs after <c>UseAuthentication</c> / <c>UseAuthorization</c> so the
 /// <see cref="HttpContext.User"/> ClaimsPrincipal is populated.
-/// Skips unauthenticated requests so /health and other anonymous endpoints
-/// do not incur a DB round-trip.
+/// Skips unauthenticated requests (/health, /routes, /adp) — the default Inactive
+/// test-mode state is fine for them — so they don't incur a DB round-trip.
 /// </summary>
 public sealed class TestModeInitMiddleware
 {
@@ -21,8 +21,6 @@ public sealed class TestModeInitMiddleware
 
     public async Task InvokeAsync(HttpContext ctx, ITestModeService svc)
     {
-        // Anonymous request — skip resolution. The (default) Inactive state is fine
-        // for /health, /routes, /adp.
         if (ctx.User?.Identity?.IsAuthenticated == true &&
             svc is CookieTestModeService cookieSvc)
         {

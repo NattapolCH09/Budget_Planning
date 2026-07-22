@@ -80,10 +80,12 @@ WHERE  (MAP_ID = :mapId OR MAP_ID IS NULL)
         }
     }
 
-    // ── Admin editor (Phase 2) — unlike GetAsync above (send-path, must never throw), these
-    // are direct admin CRUD operations: a genuine Oracle error should surface to the admin as
-    // an error, not be silently swallowed. ──────────────────────────────────────────────────
-
+    #region Admin editor (Phase 2)
+    /// <summary>
+    /// Unlike GetAsync above (send-path, must never throw), these are direct admin CRUD
+    /// operations: a genuine Oracle error should surface to the admin as an error, not be
+    /// silently swallowed.
+    /// </summary>
     public async Task<IReadOnlyList<MailRecipientDetail>> GetAllAsync(CancellationToken ct = default)
     {
         const string sql = @"
@@ -288,4 +290,5 @@ WHERE  RECIPIENT_ID = :id";
 
         _logger.LogInformation("DeleteAsync: removed RECIPIENT_ID={Id}", recipientId);
     }
+    #endregion
 }

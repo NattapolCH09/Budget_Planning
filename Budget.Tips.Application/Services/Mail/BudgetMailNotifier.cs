@@ -49,7 +49,6 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
         var eventCode = evt.ToEventCode();
         try
         {
-            // 1. Template
             var template = await _templates.GetAsync(eventCode, ct);
             if (template is null || !template.IsActive)
             {
@@ -57,7 +56,6 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
                 return;
             }
 
-            // 2. Request context
             var ctx = await _requests.GetMailContextAsync(requestId, ct);
             if (ctx is null)
             {
@@ -67,10 +65,6 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
                 return;
             }
 
-            // 3-4. Resolve recipients — dynamic TO (role-else-FallbackTo) ∪ MAIL_RECIPIENT rows ∪
-            // auto dept-CC, cross-list deduped. Delegates to ResolveRecipientsAsync, the SAME
-            // method PreviewRecipientsAsync calls, so live send and the /Settings/Mail preview
-            // can never drift.
             var resolved = await ResolveRecipientsAsync(evt, ctx.MapId, ctx.CreatedBy, ct);
 
             if (resolved.UsedFallback)
@@ -94,15 +88,14 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
             var cc  = resolved.Cc;
             var bcc = resolved.Bcc;
 
-            // 5. Render
             var subject = Render(template.Subject ?? "", evt, ctx, actionBy, remark);
             var body    = Render(template.Body    ?? "", evt, ctx, actionBy, remark);
 
-            // 6. Send — SmtpEmailSender already no-ops when Mail:Enabled=false.
+            // SmtpEmailSender already no-ops when Mail:Enabled=false.
             var message = new EmailMessage(to, cc, bcc, subject, body, template.IsHtml);
             await _emailSender.SendAsync(message, ct);
 
-            // 7. Success log — recipient addresses at Debug only.
+            // Recipient addresses at Debug only.
             _logger.LogInformation(
                 "BudgetMailNotifier: sent {EventCode} for req {RequestCode} " +
                 "(to={ToCount} cc={CcCount} bcc={BccCount})",
@@ -121,10 +114,110 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
         }
     }
 
-    // ── Recipient resolution — shared by NotifyAsync (live send) and PreviewRecipientsAsync
-    // (Settings/Mail admin viewer), so the two can never drift. Computes dynamic TO
-    // (reviewers-else-FallbackTo), MAIL_RECIPIENT TO/CC/BCC rows, auto dept-CC from ROLEDEPT,
-    // and cross-list dedupe.
+    /// <inheritdoc/>
+    public async Task NotifyBulkAsync(
+        MailEvent evt, IReadOnlyList<long> requestIds, string actionBy, string? remark,
+        CancellationToken ct = default)
+    {
+        if (requestIds is not { Count: > 0 }) return;
+
+        // One request → the regular per-request template reads better than a 1-row digest.
+        if (requestIds.Count == 1)
+        {
+            await NotifyAsync(evt, requestIds[0], actionBy, remark, ct);
+            return;
+        }
+
+        var bulkCode = evt == MailEvent.SubmitRevised ? "SUBMIT_REVISED_BULK" : "SUBMIT_BULK";
+        try
+        {
+            var template = await _templates.GetAsync(bulkCode, ct);
+            if (template is null)
+            {
+                // Older DB without the bulk templates yet — degrade to one mail per request
+                // rather than silently notifying nobody.
+                _logger.LogWarning(
+                    "BudgetMailNotifier: no {BulkCode} template — falling back to per-request mail",
+                    bulkCode);
+                foreach (var id in requestIds)
+                    await NotifyAsync(evt, id, actionBy, remark, ct);
+                return;
+            }
+            if (!template.IsActive)
+            {
+                _logger.LogInformation(
+                    "BudgetMailNotifier: {BulkCode} template inactive — skipping bulk mail", bulkCode);
+                return;
+            }
+
+            var contexts = new List<MailRequestContext>(requestIds.Count);
+            foreach (var id in requestIds)
+            {
+                var c = await _requests.GetMailContextAsync(id, ct);
+                if (c is not null) contexts.Add(c);
+            }
+            if (contexts.Count == 0)
+            {
+                _logger.LogWarning(
+                    "BudgetMailNotifier: no request contexts resolved for {BulkCode} — skipping", bulkCode);
+                return;
+            }
+
+            // One bulk click = one department, so recipients resolve once from the first request.
+            var first    = contexts[0];
+            var resolved = await ResolveRecipientsAsync(evt, first.MapId, createdBy: null, ct);
+            if (resolved.To.Count == 0)
+            {
+                _logger.LogInformation(
+                    "BudgetMailNotifier: no recipients resolved for {BulkCode} — skipping", bulkCode);
+                return;
+            }
+
+            // No amounts in the list by design (user request 2026-07-22) — header TOTAL_BUDGET
+            // is often 0 at submit time, and the accounting team reviews figures in the app,
+            // not the mail. {GrandTotal} stays available for templates that still want it.
+            var list  = new StringBuilder();
+            var grand = 0m;
+            for (var i = 0; i < contexts.Count; i++)
+            {
+                var c = contexts[i];
+                grand += c.TotalAmount;
+                list.Append(i + 1).Append(". ").Append(BuildBudgetTitle(c)).Append("\r\n")
+                    .Append("   ").Append(BuildDetailUrl(c)).Append("\r\n");
+            }
+            var listText = list.ToString().TrimEnd();
+
+            string Expand(string s) => (s ?? "")
+                .Replace("{RequestList}",  listText)
+                .Replace("{RequestCount}", contexts.Count.ToString())
+                .Replace("{GrandTotal}",   grand.ToString("N2"));
+
+            var subject = Render(Expand(template.Subject ?? ""), evt, first, actionBy, remark);
+            var body    = Render(Expand(template.Body    ?? ""), evt, first, actionBy, remark);
+
+            await _emailSender.SendAsync(
+                new EmailMessage(resolved.To, resolved.Cc, resolved.Bcc, subject, body, template.IsHtml), ct);
+
+            _logger.LogInformation(
+                "BudgetMailNotifier: sent {BulkCode} digest for {Count} request(s) " +
+                "(to={ToCount} cc={CcCount} bcc={BccCount})",
+                bulkCode, contexts.Count, resolved.To.Count, resolved.Cc.Count, resolved.Bcc.Count);
+        }
+        catch (Exception ex)
+        {
+            // Same contract as NotifyAsync: never throw past a committed status transition.
+            _logger.LogError(ex,
+                "BudgetMailNotifier: unexpected error in bulk notify {BulkCode} ({Count} ids)",
+                bulkCode, requestIds.Count);
+        }
+    }
+
+    /// <summary>
+    /// Recipient resolution shared by NotifyAsync (live send) and PreviewRecipientsAsync
+    /// (Settings/Mail admin viewer), so the two can never drift. Computes dynamic TO
+    /// (reviewers-else-FallbackTo), MAIL_RECIPIENT TO/CC/BCC rows, auto dept-CC from ROLEDEPT,
+    /// and cross-list dedupe.
+    /// </summary>
     private async Task<MailRecipientPreviewVm> ResolveRecipientsAsync(
         MailEvent evt, long mapId, string? createdBy, CancellationToken ct)
     {
@@ -167,10 +260,48 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
             }
         }
 
-        // CC must never repeat an address already in TO (case-insensitive).
+        // Auto-CC every active Admin on EVERY event (Mail:CcAdmins, default on).
+        // Best-effort like deptCc — an admin lookup failure must never block a send.
+        IReadOnlyList<string> adminCc = Array.Empty<string>();
+        if (_options.CcAdmins)
+        {
+            try
+            {
+                adminCc = await _users.GetAdminEmailsAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex,
+                    "BudgetMailNotifier: GetAdminEmailsAsync failed for {EventCode} " +
+                    "— continuing without admin CC.", eventCode);
+            }
+        }
+
         var toSet = new HashSet<string>(to, StringComparer.OrdinalIgnoreCase);
-        var cc    = Dedupe(tableCc.Concat(deptCc)).Where(a => !toSet.Contains(a)).ToList();
+        var cc    = Dedupe(tableCc.Concat(deptCc).Concat(adminCc)).Where(a => !toSet.Contains(a)).ToList();
         var bcc   = Dedupe(tableBcc);
+
+        // Local-test redirect (Mail:AdminsOnly): the mail goes ONLY to active Admins —
+        // the real recipients above are logged for inspection but never contacted.
+        if (_options.AdminsOnly)
+        {
+            var admins = adminCc;
+            if (admins.Count == 0)
+            {
+                try { admins = await _users.GetAdminEmailsAsync(ct); }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "BudgetMailNotifier: AdminsOnly redirect — GetAdminEmailsAsync failed; mail will be skipped.");
+                    admins = Array.Empty<string>();
+                }
+            }
+            _logger.LogWarning(
+                "BudgetMailNotifier: Mail:AdminsOnly ACTIVE — {EventCode} redirected to {AdminCount} admin(s); " +
+                "suppressed real recipients to=[{To}] cc=[{Cc}] bcc=[{Bcc}]",
+                eventCode, admins.Count, string.Join(",", to), string.Join(",", cc), string.Join(",", bcc));
+            return new MailRecipientPreviewVm(Dedupe(admins), Array.Empty<string>(), Array.Empty<string>(), UsedFallback: false);
+        }
 
         // FallbackTo is an interim safety net for TO specifically (an email with no primary
         // recipient isn't a meaningful notification even if some CC/BCC rows exist).
@@ -206,13 +337,25 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+    private string BuildDetailUrl(MailRequestContext ctx) =>
+        string.IsNullOrWhiteSpace(_options.AppBaseUrl)
+            ? $"/Budget/Detail/{ctx.DetailKey}"
+            : _options.AppBaseUrl.TrimEnd('/') + "/Budget/Detail/" + ctx.DetailKey;
+
+    /// <summary>
+    /// {BudgetTitle}: composed server-side so BAU mails never render an empty
+    /// ProjectCode/ProjectName pair (BAU requests have no project row).
+    /// </summary>
+    private static string BuildBudgetTitle(MailRequestContext ctx) =>
+        string.Equals(ctx.BudgetType, "BAU", StringComparison.Ordinal)
+            ? $"BAU — {ctx.DepartmentName}"
+            : $"โครงการ {ctx.ProjectCode} {ctx.ProjectName}";
+
     private string Render(string template, MailEvent evt, MailRequestContext ctx, string actionBy, string? remark)
     {
         if (string.IsNullOrEmpty(template)) return template;
 
-        var detailUrl = string.IsNullOrWhiteSpace(_options.AppBaseUrl)
-            ? $"/Budget/Detail/{ctx.DetailKey}"
-            : _options.AppBaseUrl.TrimEnd('/') + "/Budget/Detail/" + ctx.DetailKey;
+        var detailUrl = BuildDetailUrl(ctx);
 
         // {Status} isn't carried by MailRequestContext/NotifyAsync directly — derive it from
         // the event itself, since each event maps 1:1 to the Oracle status the transition just
@@ -226,12 +369,8 @@ public sealed class BudgetMailNotifier : IBudgetMailNotifier
             _                       => "",
         };
 
-        // {BudgetTitle}: composed server-side so BAU mails never render an empty
-        // ProjectCode/ProjectName pair (BAU requests have no project row).
         var fiscalYearTh = ctx.FiscalYear + 543;
-        var budgetTitle  = string.Equals(ctx.BudgetType, "BAU", StringComparison.Ordinal)
-            ? $"BAU — {ctx.DepartmentName}"
-            : $"โครงการ {ctx.ProjectCode} {ctx.ProjectName}";
+        var budgetTitle  = BuildBudgetTitle(ctx);
 
         var map = new Dictionary<string, string>(StringComparer.Ordinal)
         {

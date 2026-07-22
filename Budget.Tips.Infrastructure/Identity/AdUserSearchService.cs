@@ -36,7 +36,6 @@ public sealed class AdUserSearchService : IAdUserSearchService
                 var results = new List<AdUserCandidate>(capacity: limit);
                 using var pctx = new PrincipalContext(ContextType.Domain);
 
-                // Try each query field in order; stop early when we hit the limit.
                 foreach (var field in new[] { "DisplayName", "SamAccountName", "EmailAddress" })
                 {
                     if (results.Count >= limit) break;

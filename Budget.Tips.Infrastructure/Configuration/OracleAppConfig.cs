@@ -15,6 +15,10 @@ public sealed class OracleAppConfigProvider : ConfigurationProvider
     private readonly OracleAppConfigSource _src;
     public OracleAppConfigProvider(OracleAppConfigSource src) => _src = src;
 
+    /// <summary>
+    /// Config phase — no ILogger yet. DB down / table not created falls back to appsettings values;
+    /// failures are written to Console.Error since DI/logging isn't wired up this early.
+    /// </summary>
     public override void Load()
     {
         var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -37,7 +41,6 @@ public sealed class OracleAppConfigProvider : ConfigurationProvider
             }
             catch (Exception ex)
             {
-                // Config phase — no ILogger yet. DB down / table not created → appsettings fallback.
                 Console.Error.WriteLine($"[OracleAppConfig] load failed, using appsettings fallback: {ex.Message}");
             }
         }

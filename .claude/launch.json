@@ -6,6 +6,12 @@
       "runtimeExecutable": "dotnet",
       "runtimeArgs": ["run", "--project", "Budget.Tips.Presentation", "--urls", "http://localhost:5102"],
       "port": 5102
+    },
+    {
+      "name": "budget-tips-presentation-5103",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "Budget.Tips.Presentation", "-c", "Release", "--no-build", "--urls", "http://localhost:5103"],
+      "port": 5103
     }
   ]
 }

@@ -36,8 +36,10 @@ public sealed class GenerateRequestReportQueryHandler
         return new RequestReportResult(bytes, fileName);
     }
 
-    // BAU:     BAU-{DeptName}.xlsx
-    // Project: Project-{ProjectCode}-{ProjectName}_{DeptName}.xlsx  (drop -{ProjectName} if blank)
+    /// <summary>
+    /// BAU: BAU-{DeptName}.xlsx. Project: Project-{ProjectCode}-{ProjectName}_{DeptName}.xlsx
+    /// (drop -{ProjectName} if blank).
+    /// </summary>
     private static string BuildFileName(Models.Report.RequestReportData d)
     {
         string raw;

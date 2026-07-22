@@ -21,7 +21,8 @@ namespace Budget.Tips.Infrastructure.Excel;
 /// </summary>
 public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
 {
-    // ── Extracted fill palette (theme+tint resolved to RGB) ──────────────────
+    #region Extracted fill palette (theme+tint resolved to RGB)
+
     private static readonly Color Slate15  = FromHex("D9D9D9"); // white -15%  (fill2)  header band
     private static readonly Color Slate05  = FromHex("F2F2F2"); // white -5%   (fill10) item band
     private static readonly Color Slate50  = FromHex("808080"); // white -50%  (fill6)  คงเหลือ
@@ -41,6 +42,8 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
     private static readonly Color Magenta    = FromHex("E08CD8"); // sub-topic group-header rows
     private static readonly Color GreenAsset = FromHex("83E28E"); // asset Y0 "เกิดจริง"
 
+    #endregion
+
     private const string FmtAcc  = "#,##0.00"; // zeros render 0.00 (not "-")
     private const string FmtDate = "ดดด\\-yy";                                              // numFmt 165
     private const string Arial   = "Arial";
@@ -48,13 +51,17 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
     private readonly ILogger<RequestReportExcelGenerator> _logger;
     public RequestReportExcelGenerator(ILogger<RequestReportExcelGenerator> logger) => _logger = logger;
 
+    /// <summary>
+    /// Builds the 3-sheet workbook (main, brain, asset) in that order, which is also the final
+    /// tab order — no reordering needed. Years: Y0=FY-1 .. Y3=FY+2, labelled in Thai Buddhist Era
+    /// (CE+543); month date-serials use the BE year inside a CE <see cref="DateTime"/> purely so
+    /// they render via the "ดดด-yy" format exactly like the reference templates.
+    /// </summary>
     public byte[] Generate(RequestReportData d)
     {
         ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
         using var pkg = new ExcelPackage();
 
-        // Years: Y0=FY-1 .. Y3=FY+2; labelled in BE (CE+543). Month serials use the BE year as a
-        // CE DateTime so they render via the "ดดด-yy" format exactly like the templates.
         int fy = d.FiscalYear;
         int[] beYear = { (fy - 1) + 543, fy + 543, (fy + 1) + 543, (fy + 2) + 543 };
 
@@ -62,13 +69,11 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         BuildBrain(pkg, d, beYear, brainRow);
         BuildAsset(pkg, d, beYear);
 
-        // Sheet order: main, brain, asset (positions 0,1,2 — already added in that order).
         return pkg.GetAsByteArray();
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // SHEET 1 — main grid (tab = latest active Dept Code)
-    // ════════════════════════════════════════════════════════════════════════
+    #region SHEET 1 — main grid (tab = latest active Dept Code)
+
     private int BuildMain(ExcelPackage pkg, RequestReportData d, int[] be)
     {
         var ws = pkg.Workbook.Worksheets.Add(d.DeptCode);
@@ -80,7 +85,6 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         ws.Column(18).Width = 19.91; ws.Column(19).Width = 20;
         for (int c = 20; c <= 58; c++) ws.Column(c).Width = 15;
 
-        // Header block
         ws.Cells["D1"].Value = d.FileLabel;
         // D2 intentionally empty.
         // BAU: C3=DeptCode, D3=DeptName. Project: C3=ProjectCode, D3=ProjectName.
@@ -215,9 +219,10 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         return brainRow;
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // SHEET 2 — brain "ค่าใช้จ่ายสมองกล" — 4 groups × 10 rows, total row 50
-    // ════════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region SHEET 2 — brain "ค่าใช้จ่ายสมองกล" — 4 groups × 10 rows, total row 50
+
     private void BuildBrain(ExcelPackage pkg, RequestReportData d, int[] be, int brainRow)
     {
         var ws = pkg.Workbook.Worksheets.Add("ค่าใช้จ่ายสมองกล");
@@ -228,7 +233,6 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         ws.Cells["B1"].Formula = $"'{d.DeptCode}'!D1"; ws.Cells["B2"].Formula = $"'{d.DeptCode}'!D2"; ws.Cells["B3"].Formula = $"'{d.DeptCode}'!D3";
         ws.Row(1).Hidden = ws.Row(2).Hidden = ws.Row(3).Hidden = true;   // header refs kept; rows hidden
 
-        // Header rows 4-5
         foreach (var m in new[] { "A4:A5", "B4:B5", "C4:C5", "D4:D5", "E4:E5", "G4:S4", "V4:AH4", "AI4:AU4", "AV4:BH4" }) ws.Cells[m].Merge = true;
         ws.Cells["A4"].Value = "ประเภทสัญญา"; ws.Cells["B4"].Value = "สัญญาเริ่ม"; ws.Cells["C4"].Value = "สิ้นสุดสัญญา";
         ws.Cells["D4"].Value = "ระยะเวลา (ปี)"; ws.Cells["E4"].Value = "จำนวนเงินทั้งสัญญา"; ws.Cells["F4"].Value = "งบประมาณ";
@@ -322,9 +326,10 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         ws.View.FreezePanes(6, 1);
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // SHEET 3 — "Asset" — 6 groups × 10 rows, total row 72
-    // ════════════════════════════════════════════════════════════════════════
+    #endregion
+
+    #region SHEET 3 — "Asset" — 6 groups × 10 rows, total row 72
+
     private void BuildAsset(ExcelPackage pkg, RequestReportData d, int[] be)
     {
         var ws = pkg.Workbook.Worksheets.Add("Asset");
@@ -335,7 +340,6 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         ws.Cells["B1"].Formula = $"'{d.DeptCode}'!D1"; ws.Cells["B2"].Formula = $"'{d.DeptCode}'!D2"; ws.Cells["B3"].Formula = $"'{d.DeptCode}'!D3";
         ws.Row(1).Hidden = ws.Row(2).Hidden = ws.Row(3).Hidden = true;   // header refs kept; rows hidden
 
-        // Header rows 4-5
         foreach (var m in new[] { "A4:A5", "B4:B5", "D4:P4", "S4:AE4", "AF4:AR4", "AS4:BE4" }) ws.Cells[m].Merge = true;
         ws.Cells["A4"].Value = "ประเภททรัพย์สินทั่วไป"; ws.Cells["B4"].Value = "อายุการใช้งาน"; ws.Cells["C4"].Value = "งบประมาณ";
         ws.Cells["D4"].Value = "เกิดจริง"; ws.Cells["Q4"].Value = "Forecast"; ws.Cells["R4"].Value = "คงเหลือ";
@@ -413,9 +417,14 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         ws.View.FreezePanes(6, 1);
     }
 
-    // ── value writers ────────────────────────────────────────────────────────
-    // Writes the 4×12 monthly values for an item. y0col is the Y0 first-month column;
-    // Y0 occupies 12 contiguous columns; y1/y2/y3 each 12 contiguous from their start col.
+    #endregion
+
+    #region value writers
+
+    /// <summary>
+    /// Writes the 4×12 monthly values for an item. y0col is the Y0 first-month column;
+    /// Y0 occupies 12 contiguous columns; y1/y2/y3 each 12 contiguous from their start col.
+    /// </summary>
     private static void WriteItemMonths(ExcelWorksheet ws, int row, ReportValues v, int y0col, int y1col, int y2col, int y3col)
     {
         for (int m = 0; m < 12; m++) ws.Cells[row, y0col + m].Value = v.M0[m];
@@ -454,7 +463,10 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
         Fill(ws.Cells[addr], BlueLt, true, ExcelHorizontalAlignment.Center); Border(ws.Cells[addr]);
     }
 
-    // ── style helpers ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region style helpers
+
     private static void CenterHV(ExcelRange rng)
     { rng.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center; rng.Style.VerticalAlignment = ExcelVerticalAlignment.Center; }
 
@@ -512,4 +524,6 @@ public sealed class RequestReportExcelGenerator : IRequestReportExcelGenerator
     }
     private static Color FromHex(string h) => Color.FromArgb(
         Convert.ToInt32(h.Substring(0, 2), 16), Convert.ToInt32(h.Substring(2, 2), 16), Convert.ToInt32(h.Substring(4, 2), 16));
+
+    #endregion
 }

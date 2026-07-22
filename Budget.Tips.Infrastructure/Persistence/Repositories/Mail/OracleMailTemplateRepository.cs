@@ -76,9 +76,11 @@ WHERE  EVENT_CODE = :ec";
         }
     }
 
-    // Business-provided defaults carrying the placeholders BudgetMailNotifier renders, so mail
-    // is non-empty before anyone edits it via the Phase 2 template editor. Plain text (IS_HTML=0)
-    // — mail clients auto-link the {DetailUrl} on its own line.
+    /// <summary>
+    /// Business-provided defaults carrying the placeholders BudgetMailNotifier renders, so mail
+    /// is non-empty before anyone edits it via the Phase 2 template editor. Plain text (IS_HTML=0)
+    /// — mail clients auto-link the {DetailUrl} on its own line.
+    /// </summary>
     private static readonly (string Code, string Subject, string Body)[] _defaults =
     {
         ("SUBMIT",
@@ -117,8 +119,35 @@ WHERE  EVENT_CODE = :ec";
          "ผู้ส่ง: {ActionBy}\r\n\r\n" +
          "ตรวจสอบรายละเอียด: {DetailUrl}\r\n\r\n" +
          "        ขอแสดงความนับถือ"),
+
+        // Digest templates — one mail per bulk "Send/Update to Account" click, listing every
+        // submitted request via {RequestList} (+ {RequestCount}, {GrandTotal}).
+        ("SUBMIT_BULK",
+         "ขอนำส่งข้อมูลงบประมาณประจำปี {FiscalYearThRange} — {DepartmentName} ({RequestCount} รายการ)",
+         "เรียน ฝ่ายบัญชี\r\n\r\n" +
+         "        ขอนำส่งข้อมูลงบประมาณประจำปี {FiscalYearThRange}\r\n" +
+         "แผนก: {DepartmentName}\r\n" +
+         "จำนวน: {RequestCount} รายการ\r\n" +
+         "ผู้ส่ง: {ActionBy}\r\n\r\n" +
+         "รายการที่นำส่ง:\r\n" +
+         "{RequestList}\r\n\r\n" +
+         "        ขอแสดงความนับถือ"),
+
+        ("SUBMIT_REVISED_BULK",
+         "ขอนำส่งข้อมูลงบประมาณประจำปี {FiscalYearThRange} (ฉบับแก้ไข) — {DepartmentName} ({RequestCount} รายการ)",
+         "เรียน ฝ่ายบัญชี\r\n\r\n" +
+         "        ขอนำส่งข้อมูลงบประมาณประจำปี {FiscalYearThRange} ฉบับแก้ไข\r\n" +
+         "แผนก: {DepartmentName}\r\n" +
+         "จำนวน: {RequestCount} รายการ\r\n" +
+         "ผู้ส่ง: {ActionBy}\r\n\r\n" +
+         "รายการที่นำส่ง:\r\n" +
+         "{RequestList}\r\n\r\n" +
+         "        ขอแสดงความนับถือ"),
     };
 
+    /// <summary>
+    /// WHEN NOT MATCHED only — never overwrites a row someone has already edited.
+    /// </summary>
     public async Task EnsureDefaultsAsync(CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
@@ -130,7 +159,6 @@ WHERE  EVENT_CODE = :ec";
             var rowsAffected = 0;
             foreach (var d in _defaults)
             {
-                // WHEN NOT MATCHED only — never overwrites a row someone has already edited.
                 const string mergeSql = @"
 MERGE INTO BUDGET_SMARTREP_MAIL_TEMPLATE t
 USING (SELECT :ec AS EVENT_CODE FROM DUAL) s
@@ -164,21 +192,25 @@ WHEN NOT MATCHED THEN
         }
     }
 
-    // ── Admin editor (Phase 2) — unlike GetAsync/EnsureDefaultsAsync above (send/startup
-    // paths that must never throw), these are direct admin CRUD operations: a genuine Oracle
-    // error should surface to the admin as an error, not be silently swallowed. ─────────────
-
+    #region Admin editor (Phase 2)
+    /// <summary>
+    /// Unlike GetAsync/EnsureDefaultsAsync above (send/startup paths that must never throw),
+    /// these are direct admin CRUD operations: a genuine Oracle error should surface to the
+    /// admin as an error, not be silently swallowed.
+    /// </summary>
     public async Task<IReadOnlyList<MailTemplate>> GetAllAsync(CancellationToken ct = default)
     {
         const string sql = @"
 SELECT EVENT_CODE, SUBJECT, BODY, IS_HTML, IS_ACTIVE
 FROM   BUDGET_SMARTREP_MAIL_TEMPLATE
 ORDER  BY CASE EVENT_CODE
-              WHEN 'SUBMIT'         THEN 1
-              WHEN 'SEND_TO_UPDATE' THEN 2
-              WHEN 'REQ_REVISE'     THEN 3
-              WHEN 'SUBMIT_REVISED' THEN 4
-              ELSE 5
+              WHEN 'SUBMIT'              THEN 1
+              WHEN 'SEND_TO_UPDATE'      THEN 2
+              WHEN 'REQ_REVISE'          THEN 3
+              WHEN 'SUBMIT_REVISED'      THEN 4
+              WHEN 'SUBMIT_BULK'         THEN 5
+              WHEN 'SUBMIT_REVISED_BULK' THEN 6
+              ELSE 7
           END";
 
         using var conn = new OracleConnection(_connectionString);
@@ -260,4 +292,5 @@ WHERE  EVENT_CODE = :ec";
         _logger.LogInformation(
             "UpdateAsync: updated MAIL_TEMPLATE EVENT_CODE={EventCode} by={By}", eventCode, updatedBy);
     }
+    #endregion
 }

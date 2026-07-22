@@ -9,7 +9,8 @@ public sealed record UpdateMailTemplateCommand(
 public sealed class UpdateMailTemplateCommandHandler : IRequestHandler<UpdateMailTemplateCommand>
 {
     private static readonly HashSet<string> _validEventCodes =
-        new(StringComparer.OrdinalIgnoreCase) { "SUBMIT", "SEND_TO_UPDATE", "REQ_REVISE", "SUBMIT_REVISED" };
+        new(StringComparer.OrdinalIgnoreCase)
+        { "SUBMIT", "SEND_TO_UPDATE", "REQ_REVISE", "SUBMIT_REVISED", "SUBMIT_BULK", "SUBMIT_REVISED_BULK" };
 
     private readonly IMailTemplateRepository _repo;
 

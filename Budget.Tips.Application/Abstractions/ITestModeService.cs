@@ -19,14 +19,16 @@ public enum TestRole { Admin = 0, Reviewer = 1, Drafter = 2 }
 /// matches <see cref="Budget.Tips.Application.Queries.Budget.GetBudgetOverviewQuery.ScopeMapIds"/>
 /// semantics.
 /// </param>
+/// <param name="ImpersonatedUser">USER_ID/name when impersonating a real user; null = generic role.</param>
+/// <param name="HasAccess">False = no Admin/Drafter/Reviewer role → gated to /no-access.</param>
 public sealed record TestModeState(
     bool     IsActive,
     TestRole Role,
     long?    DepartmentMapId,
     string?  DepartmentName,
     IReadOnlyList<long>? DepartmentMapIds = null,
-    string?  ImpersonatedUser = null,   // USER_ID/name when impersonating a real user; null = generic role
-    bool     HasAccess = true);         // false = no Admin/Drafter/Reviewer role → gated to /no-access
+    string?  ImpersonatedUser = null,
+    bool     HasAccess = true);
 
 public interface ITestModeService
 {
@@ -49,16 +51,17 @@ public interface ITestModeService
     /// <summary>Deactivate test mode and delete the cookie.</summary>
     void Clear();
 
-    // ── Menu-visibility helpers (Phase 1) ────────────────────────────────────
-    // When test mode is OFF, all helpers return true (no restrictions).
-    // When test mode is ON, the matrix below applies.
-    //
-    //  Role      Dashboard  Budget  Reports  Settings  Monitoring
-    //  ──────────────────────────────────────────────────────────
-    //  Admin       ✓          ✓       ✓        ✓         ✓
-    //  Reviewer    ✓          ✓       ✓        ✓         ✗
-    //  Drafter     ✓          ✓       ✗        ✗         ✗
-
+    /// <summary>
+    /// Menu-visibility helpers (Phase 1). When test mode is OFF, all helpers return true (no
+    /// restrictions). When test mode is ON, the matrix below applies:
+    /// <code>
+    ///  Role      Dashboard  Budget  Reports  Settings  Monitoring
+    ///  ──────────────────────────────────────────────────────────
+    ///  Admin       ✓          ✓       ✓        ✓         ✓
+    ///  Reviewer    ✓          ✓       ✓        ✓         ✗
+    ///  Drafter     ✓          ✓       ✗        ✗         ✗
+    /// </code>
+    /// </summary>
     bool CanSeeDashboard  { get; }
     bool CanSeeBudget     { get; }
     bool CanSeeReports    { get; }

@@ -1,11 +1,3 @@
-// Cutover from plain SELECT against VW_BUDGET_SR_DEPARTMENT_LIST to
-// PKG_BUDGET_SMARTREP_MANAGE.GET_DEPARTMENT_LIST_WEBAPP (stored procedure / RefCursor).
-// Not inheriting from ConsolReportRepositoryBase for the same reason as
-// OracleBudgetAccountRepository: that base is scoped to Consolidation report concerns
-// and would drag in unrelated dependencies (GuardHasRows, SaveJobFile,
-// RunWithJobHandling, IConsolExcelGenerator). The two helpers we actually need —
-// CallRefCursor and MapOracleType — are duplicated as private members, exactly
-// as the base class itself uses them.
 using System.Data;
 using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
@@ -16,6 +8,14 @@ using Oracle.ManagedDataAccess.Client;
 
 namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 
+/// <summary>
+/// Does not inherit from <c>ConsolReportRepositoryBase</c> for the same reason as
+/// <c>OracleBudgetAccountRepository</c>: that base is scoped to Consolidation report concerns
+/// and would drag in unrelated dependencies (GuardHasRows, SaveJobFile, RunWithJobHandling,
+/// IConsolExcelGenerator). The two helpers actually needed — <see cref="CallRefCursor"/> and
+/// <see cref="MapOracleType"/> — are duplicated as private members, exactly as the base class
+/// itself uses them.
+/// </summary>
 public sealed class OracleBudgetDepartmentRepository : IBudgetDepartmentRepository
 {
     private const int CommandTimeout = 120;
@@ -72,8 +72,6 @@ public sealed class OracleBudgetDepartmentRepository : IBudgetDepartmentReposito
             DeptCodeCount    = Convert.ToInt32(row["DEPT_CODE_COUNT"]),
         };
     }
-
-    // ── Oracle helpers (pattern: OracleBudgetAccountRepository / ConsolReportRepositoryBase) ──
 
     private DataTable CallRefCursor(string procedureName, Dictionary<string, object?> parameters)
     {

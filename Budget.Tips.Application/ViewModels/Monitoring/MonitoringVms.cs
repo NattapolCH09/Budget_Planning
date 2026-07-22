@@ -2,23 +2,31 @@ namespace Budget.Tips.Application.ViewModels.Monitoring;
 
 // ── Activity Log (audit trail across *_LOG tables) ───────────────────────────
 
+/// <param name="Module">"USER" | "ROLEDEPT" | "PROJECT" | "DEPARTMENT" | "ACCOUNT".</param>
+/// <param name="ActionType">INSERT | UPDATE | DELETE.</param>
+/// <param name="EntityKey">Natural key for the row (USER_ID, PROJECT_CODE, etc.).</param>
+/// <param name="ChangedBy">UPDATE_BY where the column exists; null otherwise.</param>
+/// <param name="Detail">Optional human-readable summary.</param>
 public sealed record ActivityLogEntryVm(
-    string   Module,          // "USER" | "ROLEDEPT" | "PROJECT" | "DEPARTMENT" | "ACCOUNT"
-    string   ActionType,      // INSERT | UPDATE | DELETE
+    string   Module,
+    string   ActionType,
     DateTime EffectiveDate,
-    string?  EntityKey,       // natural key for the row (USER_ID, PROJECT_CODE, etc.)
-    string?  ChangedBy,       // UPDATE_BY where the column exists; null otherwise
-    string?  Detail);         // optional human-readable summary
+    string?  EntityKey,
+    string?  ChangedBy,
+    string?  Detail);
 
 // ── Upload / Export Log ──────────────────────────────────────────────────────
 
+/// <param name="Kind">"Upload" | "Archived Upload" | "Export".</param>
+/// <param name="TypeCode">Upload TYPE_CODE / export EXPORT_TYPE.</param>
+/// <param name="Detail">Period range for exports, dept etc.</param>
 public sealed record UploadExportEntryVm(
     DateTime EffectiveDate,
-    string   Kind,            // "Upload" | "Archived Upload" | "Export"
+    string   Kind,
     string?  UserId,
-    string?  TypeCode,        // upload TYPE_CODE / export EXPORT_TYPE
+    string?  TypeCode,
     string?  FileName,
-    string?  Detail);         // period range for exports, dept etc
+    string?  Detail);
 
 // ── System Health ────────────────────────────────────────────────────────────
 
@@ -33,10 +41,11 @@ public sealed class SystemHealthVm
         Array.Empty<ReportJobStatusVm>();
 }
 
+/// <param name="Status">"OK" | "Degraded" | "Down".</param>
 public sealed record HealthCheckVm(
     bool    IsHealthy,
     long    LatencyMs,
-    string  Status,           // "OK" | "Degraded" | "Down"
+    string  Status,
     string? Detail);
 
 public sealed record ProcessMetricsVm(

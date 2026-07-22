@@ -7,13 +7,30 @@ using Budget.Tips.Domain.ValueObjects.Budget;
 
 namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 
+/// <summary>
+/// Static in-memory dev/demo mock of <see cref="IBudgetRequestRepository"/>, seeded once per process.
+/// This implementation is unregistered/dead in production DI — the real read/write path is
+/// <c>OracleBudgetRequestRepository</c>. Distinct from the still-intentional in-memory mock in
+/// <c>InMemoryBudgetRepository</c> (generic <c>BudgetItem</c> demo CRUD). All write-path members
+/// below are no-op/stub implementations that return fixed or fake results so callers don't crash
+/// during local development.
+/// </summary>
 public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
 {
     private static readonly List<BudgetRequest> _items = Seed();
-    // FiscalYear is stored in Christian Era (ค.ศ.) throughout the domain.
-    // Views add +543 for Buddhist Era display. Using TH() here for seed labels only.
+
+    /// <summary>
+    /// FiscalYear is stored in Christian Era (ค.ศ.) throughout the domain; views add +543 for
+    /// Buddhist Era display. Used here for seed labels only.
+    /// </summary>
     private static int TH(int add = 0) => DateTime.Now.Year + add;
 
+    #region Query
+
+    /// <remarks>
+    /// Direct MapId compare. Mock seed data has <c>DepartmentMapId = null</c> on all entries, so
+    /// filtering by any MapId returns 0 results in mock mode — accepted (see CLAUDE.md §7).
+    /// </remarks>
     public Task<IReadOnlyList<BudgetRequest>> GetAsync(
         BudgetRequestType? type, int? year, string? keyword, long? departmentMapId, CancellationToken ct)
     {
@@ -25,8 +42,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
         if (year.HasValue)
             q = q.Where(x => x.FiscalYear == year.Value);
 
-        // Direct MapId compare. Mock seed data has DepartmentMapId = null on all entries,
-        // so filtering by any MapId returns 0 results in mock mode — accepted (see CLAUDE.md §7).
         if (departmentMapId.HasValue)
             q = q.Where(x => x.DepartmentMapId == departmentMapId.Value);
 
@@ -62,17 +77,20 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 || Contains(x.Center, k)
                 || Contains(TypeText(x.Type), k)
                 || Contains(StatusText(x.Status), k)
-                || Contains(x.StatusNote, k)                         // ✅ ค้นหาเจอ feedback
+                || Contains(x.StatusNote, k)
                 || x.FiscalYear.ToString().Contains(k, StringComparison.OrdinalIgnoreCase)
                 || (x.Reviewers?.Any(r => Contains(r, k)) ?? false)
             );
         }
 
-        // เรียงล่าสุดก่อน
         q = q.OrderByDescending(x => x.CreatedAt);
 
         return Task.FromResult((IReadOnlyList<BudgetRequest>)q.ToList());
     }
+
+    #endregion
+
+    #region Write-path stubs (dev-only — real writes go through OracleBudgetRequestRepository)
 
     public Task<bool> SendForApprovalAsync(Guid id, CancellationToken ct)
     {
@@ -82,67 +100,58 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
         return Task.FromResult(true);
     }
 
-    // ── CreateAsync (stub — InMemory mode; Oracle repo handles real writes) ──
     public Task<long> CreateAsync(
         SaveBudgetRequestCommand cmd,
         CancellationToken ct)
     {
-        // InMemoryBudgetRequestRepository is Singleton/dev-only.
-        // Write path always routes to OracleBudgetRequestRepository in production.
-        // Return a fake ID so callers don't crash during local dev/testing.
         var fakeId = (long)(_items.Count + 1);
         return Task.FromResult(fakeId);
     }
 
-    // ── UpdateStatusAsync (stub) ──────────────────────────────────────────────
     public Task<bool> UpdateStatusAsync(
         long requestId, string status, string modifiedBy, CancellationToken ct)
     {
-        // No-op for in-memory mode.
         return Task.FromResult(true);
     }
 
-    // ── CheckExistsAsync (stub — always returns not found in mock mode) ──────
     public Task<BudgetExistenceVm> CheckExistsAsync(
         long mapId, int fiscalYear, string budgetType, string? projectCode,
         CancellationToken ct)
         => Task.FromResult(new BudgetExistenceVm { Found = false });
 
-    // ── UpdateAsync (stub) ────────────────────────────────────────────────────
     public Task<long> UpdateAsync(
         SaveBudgetRequestCommand cmd,
         CancellationToken ct)
         => Task.FromResult(cmd.RequestId);
 
-    // ── GetForEditAsync (stub — always returns null in mock mode) ────────────
     public Task<BudgetRequestEditVm?> GetForEditAsync(
         long requestId,
         CancellationToken ct)
         => Task.FromResult<BudgetRequestEditVm?>(null);
 
-    // ── GetRequestIdByCodeAsync (stub — mock rows have no REQUEST_CODE) ───────
+    /// <summary>Stub — mock seed rows have no REQUEST_CODE, so this always returns null.</summary>
     public Task<long?> GetRequestIdByCodeAsync(string requestCode, CancellationToken ct)
         => Task.FromResult<long?>(null);
 
-    // ── SnapshotApprovedRequestAsync (stub — no Oracle in mock mode) ─────────
     public Task SnapshotApprovedRequestAsync(long requestId, string approvedBy, CancellationToken ct)
         => Task.CompletedTask;
 
-    // ── GetForOverviewAsync (stub — empty in mock mode) ──────────────────────
     public Task<IReadOnlyList<BudgetRequestOverviewRow>> GetForOverviewAsync(
         IReadOnlyList<long>? mapIds, int fiscalYear, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<BudgetRequestOverviewRow>>(Array.Empty<BudgetRequestOverviewRow>());
 
-    // ── GetMailContextAsync (stub — no Oracle in mock mode) ──────────────────
     public Task<MailRequestContext?> GetMailContextAsync(long requestId, CancellationToken ct)
         => Task.FromResult<MailRequestContext?>(null);
+
+    #endregion
+
+    #region Seed data
 
     private static List<BudgetRequest> Seed()
     {
         var now = DateTime.UtcNow;
         return new()
         {
-            // ── Existing 6 (CreatedBy added) ──────────────────────────────────
 
             new() {
                 Title = "งบดำเนินงานประจำฝ่าย HR",
@@ -217,9 +226,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-20).AddHours(-2)
             },
 
-            // ── New 14 items — full status coverage ───────────────────────────
-
-            // Draft (1 more → total 3)
             new() {
                 Title = "งบดำเนินงานประจำฝ่ายกฎหมาย",
                 Center = "BAU Center: Legal",
@@ -233,7 +239,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-2)
             },
 
-            // Pending (1 more → total 3)
             new() {
                 Title = "งบดำเนินงานประจำฝ่ายการเงิน",
                 Center = "BAU Center: Finance",
@@ -247,7 +252,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-4).AddHours(-1)
             },
 
-            // Revise (2)
             new() {
                 Title = "โครงการพัฒนาระบบ HR Self-Service",
                 Center = "Project Owner: HR",
@@ -273,7 +277,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-12).AddHours(-3)
             },
 
-            // Fail (1 more → total 2)
             new() {
                 Title = "งบดำเนินงานประจำฝ่ายปฏิบัติการ",
                 Center = "BAU Center: Operation",
@@ -287,7 +290,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-25)
             },
 
-            // WaitApprove (2)
             new() {
                 Title = "โครงการ Digital Marketing Platform",
                 Center = "Project Owner: MKT",
@@ -313,7 +315,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-9).AddHours(-5)
             },
 
-            // Confirmed (3)
             new() {
                 Title = "งบดำเนินงานประจำฝ่าย IT (ปีถัดไป)",
                 Center = "BAU Center: IT",
@@ -351,7 +352,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-35)
             },
 
-            // Cancelled (2)
             new() {
                 Title = "โครงการจัดซื้อระบบ WMS",
                 Center = "Project Owner: Purchasing",
@@ -377,7 +377,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
                 CreatedAt = now.AddDays(-45)
             },
 
-            // Approved (2 more → total 3)
             new() {
                 Title = "โครงการ e-Contract ระบบสัญญาอิเล็กทรอนิกส์",
                 Center = "Project Owner: Legal",
@@ -404,4 +403,6 @@ public sealed class InMemoryBudgetRequestRepository : IBudgetRequestRepository
             },
         };
     }
+
+    #endregion
 }

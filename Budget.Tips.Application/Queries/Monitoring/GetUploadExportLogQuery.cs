@@ -5,8 +5,11 @@ using MediatR;
 
 namespace Budget.Tips.Application.Queries.Monitoring;
 
+/// <summary>
+/// <paramref name="Kind"/>: "Upload" | "Archived Upload" | "Export".
+/// </summary>
 public sealed record GetUploadExportLogQuery(
-    string?   Kind       = null,    // "Upload" | "Archived Upload" | "Export"
+    string?   Kind       = null,
     string?   User       = null,
     DateTime? From       = null,
     DateTime? To         = null,

@@ -1,7 +1,7 @@
 ﻿using MediatR;
 using Budget.Tips.Application.Abstractions;
-using Budget.Tips.Application.Budget.Dtos;
 using Budget.Tips.Application.Budget.Commands;
+using Budget.Tips.Application.ViewModels.Budget;
 using Budget.Tips.Domain.Entities.Budget;
 
 namespace Budget.Tips.Application.Budget.Handlers;

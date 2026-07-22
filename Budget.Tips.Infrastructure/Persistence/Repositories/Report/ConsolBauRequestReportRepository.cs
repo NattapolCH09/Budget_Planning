@@ -66,9 +66,14 @@ public sealed class ConsolBauRequestReportRepository
             _logger.LogInformation("BAU(request) Job {JobId}: saved to {Dir}", jobId, outputDir);
         }, ct);
 
+    /// <summary>
+    /// Builds the Consol BAU report data for <paramref name="fiscalYear"/>. Department/account
+    /// masters and the BAU asset summary grid are read via the existing (legacy) PKG procedures
+    /// unchanged; budget/contract/asset facts come from the latest approved request snapshot and
+    /// actual facts come from ACTUALDETAIL. BAU has no project master, so <c>projMap</c> is always empty.
+    /// </summary>
     private ConsolReportData BuildReportData(int fiscalYear)
     {
-        // Masters + the dept×account summary grid: reuse the existing procs unchanged.
         var bauAssetSummary = CallRefCursor("PKG_BUDGET_SMARTREP_MANAGE.BAU_ASSET_SUMMARY",
             new Dictionary<string, object?> { { "p_result", null } });
         var allDept = CallRefCursor("PKG_BUDGET_SMARTREP_MANAGE.GET_ALL_DEPT",
@@ -78,9 +83,8 @@ public sealed class ConsolBauRequestReportRepository
 
         var deptMap = BuildDeptNameMap(allDept);
         var accMap  = BuildAccMap(allAcc);
-        var projMap = new Dictionary<string, string>();   // BAU has no project master
+        var projMap = new Dictionary<string, string>();
 
-        // Facts from the approved snapshot + ACTUALDETAIL.
         var snapshot   = LoadLatestSnapshot(fiscalYear, BudgetType);
         var budgetData = BuildBudgetData(snapshot, BudgetType, deptMap, projMap, accMap);
         var actualData = BuildActualData(fiscalYear - 1, BudgetType, deptMap, projMap, accMap);

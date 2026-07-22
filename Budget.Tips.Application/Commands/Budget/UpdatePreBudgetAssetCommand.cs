@@ -20,6 +20,11 @@ public sealed class UpdatePreBudgetAssetHandler : IRequestHandler<UpdatePreBudge
 
     public UpdatePreBudgetAssetHandler(IPreBudgetRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Refuses to edit a row that has already been promoted into ASSETDETAIL or cancelled —
+    /// Confirmed rows are the historical record and Cancelled rows are tombstones. Both should
+    /// be re-created instead of mutated.
+    /// </summary>
     public async Task Handle(UpdatePreBudgetAssetCommand cmd, CancellationToken ct)
     {
         PreBudgetValidator.Validate(cmd.AssetName, cmd.AccountCode,
@@ -29,9 +34,6 @@ public sealed class UpdatePreBudgetAssetHandler : IRequestHandler<UpdatePreBudge
             ?? throw new InvalidOperationException(
                 $"Pre Budget {cmd.PreBudgetId} not found.");
 
-        // Refuse to edit a row that has already been promoted into ASSETDETAIL
-        // or cancelled — Confirmed rows are the historical record and Cancelled
-        // rows are tombstones. Both should be re-created instead of mutated.
         if (existing.Status is PreBudgetStatus.Confirmed or PreBudgetStatus.Cancelled)
             throw new InvalidOperationException(
                 $"Pre Budget {cmd.PreBudgetId} is {existing.Status} — cannot edit.");

@@ -20,7 +20,8 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
     public ConsolProjectExcelGenerator(ILogger<ConsolProjectExcelGenerator> logger)
         => _logger = logger;
 
-    // ── Typed records to avoid IGrouping<string, dynamic> ─────────────────────
+    #region Typed records (avoid IGrouping<string, dynamic>)
+
     private sealed record ProjectEntry(
         string ProjectCode,
         string ProjectName,
@@ -39,7 +40,14 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         string AccountName,
         string MisCode);
 
-    // ── Entry point ────────────────────────────────────────────────────────────
+    #endregion
+
+    /// <summary>
+    /// Builds the full Consol-Project workbook. Sheet order is achieved by generation
+    /// sequence plus MoveToStart calls inside each sheet method: Actual → Budget →
+    /// Summary By Project (MoveToStart) → Asset Summary (MoveToStart), yielding the final
+    /// order Asset Summary | Summary By Project | Actual | Budget.
+    /// </summary>
     public byte[] Generate(ConsolReportData data)
     {
         ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
@@ -51,10 +59,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         int baseYear = DeriveBaseYear(data.ActualData);
 
         using var package = new ExcelPackage();
-
-        // Generation order determines final order via MoveToStart inside each method:
-        //   Actual → Budget → Summary By Project (MoveToStart) → Asset Summary (MoveToStart)
-        //   Final: Asset Summary | Summary By Project | Actual | Budget
 
         _logger.LogInformation("Project Excel: generating sheet Actual ({Rows} rows)", data.ActualData.Rows.Count);
         GenerateActual(package, data.ActualData);
@@ -75,7 +79,8 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         return package.GetAsByteArray();
     }
 
-    // ── Sheet: Actual ──────────────────────────────────────────────────────────
+    #region Sheet: Actual
+
     private static void GenerateActual(ExcelPackage package, DataTable dt)
     {
         RequireColumns(dt, "Actual", nameof(GenerateActual),
@@ -126,7 +131,10 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         for (int i = 1; i <= headers.Length; i++) ws.Column(i).AutoFit();
     }
 
-    // ── Sheet: Budget ──────────────────────────────────────────────────────────
+    #endregion
+
+    #region Sheet: Budget
+
     private static void GenerateBudget(ExcelPackage package, DataTable dt)
     {
         RequireColumns(dt, "Budget", nameof(GenerateBudget),
@@ -179,8 +187,11 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         for (int i = 1; i <= headers.Length; i++) ws.Column(i).AutoFit();
     }
 
-    // ── Sheet: Asset Summary (Project) ─────────────────────────────────────────
-    // Ported from ConsolBudget ExcelGenerator.GenerateProject_AssetSummary(package, assetSummary, allAccounts)
+    #endregion
+
+    #region Sheet: Asset Summary (Project)
+
+    /// <summary>Ported from ConsolBudget ExcelGenerator.GenerateProject_AssetSummary(package, assetSummary, allAccounts).</summary>
     private void GenerateProjectAssetSummary(
         ExcelPackage package,
         DataTable assetSummary,
@@ -233,7 +244,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         ws.Cells.Style.Font.Name = "Arial";
         ws.Cells.Style.Font.Size = 10;
 
-        // Header section
         ws.Cells[3, 3].Value = "Project:";
         SetAlign(ws.Cells[3, 3], ExcelHorizontalAlignment.Right, ExcelVerticalAlignment.Center);
         ws.Cells[3, 3].Style.Font.Bold = true;
@@ -248,7 +258,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         ws.Cells[6, 3].Value = "ประเภททรัพย์สินทั่วไป";
         SetAlign(ws.Cells[6, 2, 6, 3], ExcelHorizontalAlignment.Center, ExcelVerticalAlignment.Center);
 
-        // Asset account rows
         int rowStart = 7;
         for (int i = 0; i < assetAccounts.Count; i++)
         {
@@ -268,7 +277,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         SetBorder(ws.Cells[sumRow, 3]);
         ws.Cells[sumRow, 3].Value = "รวม";
 
-        // Analysis section header
         int analysisRow = sumRow + 1;
         ws.Cells[analysisRow, 1].Value = "Analysis";
         ws.Cells[analysisRow, 2].Value = "Account";
@@ -276,7 +284,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         SetBorderSide(ws.Cells[analysisRow, 2]);
         SetBorderSide(ws.Cells[analysisRow, 3]);
 
-        // Expense account rows
         int expRowCursor = analysisRow + 1;
         foreach (var exp in expenseAccounts)
         {
@@ -288,7 +295,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
             expRowCursor++;
         }
 
-        // Project column blocks
         int projCol = 4;
         foreach (var project in allProjects)
         {
@@ -332,12 +338,10 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
             projCol += 7;
         }
 
-        // Total column
         DrawProjectSummaryTotalHeaders(ws, projCol, 3, "Total", baseYear);
         FillProjectTotalFormula(ws, rowStart,        projCol, assetAccounts,   baseYear);
         FillProjectTotalFormula(ws, analysisRow + 1, projCol, expenseAccounts, baseYear);
 
-        // Sum rows
         int expSumRow = expRowCursor;
         ws.Cells[expSumRow, 3].Value = "รวม";
         SetBorder(ws.Cells[expSumRow, 2]);
@@ -367,8 +371,11 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         for (int c = 4; c <= lastDataCol; c++) ws.Column(c).Width = 15;
     }
 
-    // ── Sheet: Summary By Project ──────────────────────────────────────────────
-    // Ported from ConsolBudget ExcelGenerator.GenerateProject_SummaryByProject(package, assetSummary, allAccounts, allDept)
+    #endregion
+
+    #region Sheet: Summary By Project
+
+    /// <summary>Ported from ConsolBudget ExcelGenerator.GenerateProject_SummaryByProject(package, assetSummary, allAccounts, allDept).</summary>
     private void GenerateProjectSummaryByProject(
         ExcelPackage package,
         DataTable assetSummary,
@@ -479,7 +486,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
             projectRows.Select(x => (x.ProjectCode, x.ProjectName, x.Department)),
             opexAccounts, baseYear);
 
-        // Total row
         int totalRow = row;
         ws.Cells[totalRow, 3].Value = "Total";
         SetBorder(ws.Cells[totalRow, 3]);
@@ -499,7 +505,11 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // ── Helper: fill 7-column value block per project per account group ────────
+    #endregion
+
+    #region Sheet-building helpers (Asset Summary & Summary By Project)
+
+    /// <summary>Fills a 7-column value block per project per account group.</summary>
     private void FillProjectDataWithFormula(
         ExcelWorksheet ws,
         int startRow,
@@ -545,7 +555,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // ── Helper: Total column aggregates all-project SUMIFS per account ─────────
+    /// <summary>Total column aggregates all-project SUMIFS per account.</summary>
     private void FillProjectTotalFormula(
         ExcelWorksheet ws,
         int startRow,
@@ -586,7 +596,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // ── Helper: "Total" header block for Asset Summary ─────────────────────────
+    /// <summary>"Total" header block for Asset Summary.</summary>
     private static void DrawProjectSummaryTotalHeaders(
         ExcelWorksheet ws, int startCol, int startRow, string label, int baseYear)
     {
@@ -619,7 +629,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         SetBorder(range);
     }
 
-    // ── Helper: Y0..Y3 value headers for Summary By Project (7 columns) ────────
+    /// <summary>Y0..Y3 value headers for Summary By Project (7 columns).</summary>
     private static void DrawSummaryProjectValueHeaders(
         ExcelWorksheet ws, int headerRow, int projCol, int baseYear)
     {
@@ -657,7 +667,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // ── Helper: CAPEX year header blocks ──────────────────────────────────────
+    /// <summary>CAPEX year header blocks.</summary>
     private static int DrawCapexYearHeaders(
         ExcelWorksheet ws, int topHeaderRow, int subHeaderRow,
         int startCol, int baseYear,
@@ -703,7 +713,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         return col;
     }
 
-    // ── Helper: OPEX year header blocks ───────────────────────────────────────
+    /// <summary>OPEX year header blocks.</summary>
     private static int DrawOpexYearHeaders(
         ExcelWorksheet ws, int topHeaderRow, int subHeaderRow,
         int startCol, int baseYear,
@@ -748,7 +758,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         return currentCol;
     }
 
-    // ── Helper: 7-column value block per project row (Summary By Project) ──────
+    /// <summary>7-column value block per project row (Summary By Project).</summary>
     private static void FillProjectRowByProjectWithFormula(
         ExcelWorksheet ws, int row, int projCol, string projectCode, int baseYear)
     {
@@ -778,7 +788,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         SetNumberFormat(ws.Cells[row, projCol + 6]); SetBorderSide(ws.Cells[row, projCol + 6]);
     }
 
-    // ── Helper: CAPEX values per project row ───────────────────────────────────
+    /// <summary>CAPEX values per project row.</summary>
     private static void FillCapexValuesByProject(
         ExcelWorksheet ws,
         int dataStartRow,
@@ -815,7 +825,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // ── Helper: OPEX values per project row ───────────────────────────────────
+    /// <summary>OPEX values per project row.</summary>
     private static void FillOpexValuesByProject(
         ExcelWorksheet ws,
         int dataStartRow,
@@ -853,7 +863,9 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // ── Shared utilities ───────────────────────────────────────────────────────
+    #endregion
+
+    #region Shared utilities
 
     private static int DeriveBaseYear(DataTable dt)
     {
@@ -866,7 +878,7 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
         return min > 2500 ? min : min + 543;
     }
 
-    // Safe column accessor — returns "" when the column does not exist or value is DBNull.
+    /// <summary>Safe column accessor — returns "" when the column does not exist or value is DBNull.</summary>
     private static string SafeStr(DataRow row, string col)
     {
         if (row?.Table?.Columns.Contains(col) != true) return "";
@@ -920,4 +932,6 @@ public sealed class ConsolProjectExcelGenerator : IConsolExcelGenerator
                     $"Available: {string.Join(", ", dt.Columns.Cast<DataColumn>().Select(c => c.ColumnName))}");
         }
     }
+
+    #endregion
 }

@@ -32,7 +32,7 @@ public sealed class OracleDepartmentManagementRepository : IDepartmentManagement
         _appLogger = appLogger;
     }
 
-    // ── Read: all ─────────────────────────────────────────────────────────────
+    #region Read: all
 
     public async Task<IReadOnlyList<DepartmentGroupVm>> GetAllAsync(CancellationToken ct = default)
     {
@@ -70,8 +70,9 @@ ORDER BY m.MAP_NAME, d.EFFECTIVE_START_DATE";
             throw;
         }
     }
+    #endregion
 
-    // ── Read: single ──────────────────────────────────────────────────────────
+    #region Read: single
 
     public async Task<DepartmentGroupVm?> GetByIdAsync(long mapId, CancellationToken ct = default)
     {
@@ -119,8 +120,9 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Case A — new group + first code ────────────────────────────────
+    #region Write: Case A — new group + first code
 
     public async Task<long> AddDepartmentAsync(
         string mapName, string deptCode, string createdBy, CancellationToken ct = default)
@@ -133,7 +135,6 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Step 1 — new MAP_ID
                 long newMapId;
                 {
                     var sw = Stopwatch.StartNew();
@@ -146,7 +147,6 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
                     _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT MAX(MAP_ID)+1", null, 1, sw.Elapsed);
                 }
 
-                // Step 2 — new MAP_DTL_ID
                 long newMapDtlId;
                 {
                     var sw = Stopwatch.StartNew();
@@ -159,7 +159,6 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
                     _appLogger.DbCall(nameof(OracleDepartmentManagementRepository), "SELECT MAX(MAP_DTL_ID)+1", null, 1, sw.Elapsed);
                 }
 
-                // Step 3 — check DEPT_CODE uniqueness across all groups
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -180,7 +179,6 @@ ORDER BY d.EFFECTIVE_START_DATE DESC, d.MAP_DTL_ID DESC";
                     }
                 }
 
-                // Step 4 — INSERT DEPT_MAP header
                 const string insertMap = @"
 INSERT INTO BUDGET_SMARTREP_DEPT_MAP (MAP_ID, MAP_NAME, IS_ACTIVE, CREATED_DATE, CREATED_BY)
 VALUES (:mapId, :mapName, 1, SYSDATE, :createdBy)";
@@ -259,8 +257,9 @@ WHEN NOT MATCHED THEN
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Case B — new code on existing group ────────────────────────────
+    #region Write: Case B — new code on existing group
 
     public async Task<long> AddDeptCodeAsync(
         long mapId, string deptCode, string mapName, string createdBy, CancellationToken ct = default)
@@ -273,7 +272,6 @@ WHEN NOT MATCHED THEN
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Step 1 — verify MAP_ID exists
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -292,7 +290,6 @@ WHEN NOT MATCHED THEN
                     }
                 }
 
-                // Step 2 — check DEPT_CODE uniqueness across all groups
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -312,7 +309,6 @@ WHEN NOT MATCHED THEN
                     }
                 }
 
-                // Step 3 — new MAP_DTL_ID
                 long newMapDtlId;
                 {
                     var sw = Stopwatch.StartNew();
@@ -382,8 +378,9 @@ WHEN NOT MATCHED THEN
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Edit MAP_NAME ──────────────────────────────────────────────────
+    #region Write: Edit MAP_NAME
 
     public async Task<bool> EditNameAsync(
         long mapId, string mapName, string updatedBy, CancellationToken ct = default)
@@ -424,8 +421,9 @@ WHERE  MAP_ID = :mapId";
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Reassign DTL row to a different MAP_ID ─────────────────────────
+    #region Write: Reassign DTL row to a different MAP_ID
 
     public async Task ReassignDeptCodeAsync(
         long dtlId, long targetMapId, string updatedBy, CancellationToken ct = default)
@@ -438,7 +436,6 @@ WHERE  MAP_ID = :mapId";
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Step 1 — Verify DTL row exists and capture its current MAP_ID
                 long currentMapId;
                 {
                     var sw = Stopwatch.StartNew();
@@ -459,7 +456,6 @@ WHERE  MAP_ID = :mapId";
                     currentMapId = Convert.ToInt64(raw);
                 }
 
-                // Step 2 — Refuse no-op (same group)
                 if (targetMapId == currentMapId)
                 {
                     tx.Rollback();
@@ -467,7 +463,6 @@ WHERE  MAP_ID = :mapId";
                         $"DTL row {dtlId} already belongs to MAP_ID={targetMapId}. No move needed.");
                 }
 
-                // Step 3 — Verify target MAP_ID exists
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -527,8 +522,9 @@ WHERE  MAP_DTL_ID = :dtlId";
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Toggle IS_ACTIVE ───────────────────────────────────────────────
+    #region Write: Toggle IS_ACTIVE
 
     public async Task SetDepartmentActiveAsync(
         long mapId, bool isActive, string updatedBy, CancellationToken ct = default)
@@ -570,9 +566,16 @@ WHERE  MAP_ID = :mapId";
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Set primary DEPT_CODE (bump EFFECTIVE_START_DATE) ─────────────
-
+    #region Write: Set primary DEPT_CODE (bump EFFECTIVE_START_DATE)
+    /// <summary>
+    /// Sets EFFECTIVE_START_DATE to MAX+1 within the same MAP_ID group. Using SYSDATE (CE 2026)
+    /// would fail because the INIT_LOAD script stored Buddhist Era year 2569 directly as the
+    /// Oracle DATE year value, so existing rows have dates far in the future relative to
+    /// SYSDATE. MAX+1 is always strictly greater than every sibling row regardless of what
+    /// year-values are stored.
+    /// </summary>
     public async Task SetPrimaryDeptCodeAsync(
         long dtlId, long mapId, string updatedBy, CancellationToken ct = default)
     {
@@ -584,7 +587,6 @@ WHERE  MAP_ID = :mapId";
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Step 1 — verify the DTL row belongs to the specified MAP_ID
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -604,11 +606,6 @@ WHERE  MAP_ID = :mapId";
                     }
                 }
 
-                // Step 2 — set EFFECTIVE_START_DATE to MAX+1 within the same MAP_ID group.
-                // Using SYSDATE (CE 2026) would fail because the INIT_LOAD script stored Buddhist Era
-                // year 2569 directly as the Oracle DATE year value, so existing rows have dates far
-                // in the future relative to SYSDATE. MAX+1 is always strictly greater than every
-                // sibling row regardless of what year-values are stored.
                 const string updateSql = @"
 UPDATE BUDGET_SMARTREP_DEPT_MAP_DTL
 SET    EFFECTIVE_START_DATE = (
@@ -685,9 +682,13 @@ WHERE  m.MAP_ID = :mapId
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Toggle CURRENT_FLAG on a single DTL row ───────────────────────
-
+    #region Write: Toggle CURRENT_FLAG on a single DTL row
+    /// <summary>
+    /// Guard: cannot deactivate the primary code. Primary = the active row in the same MAP_ID
+    /// with the highest EFFECTIVE_START_DATE.
+    /// </summary>
     public async Task SetDeptCodeActiveAsync(
         long dtlId, bool isActive, string updatedBy, CancellationToken ct = default)
     {
@@ -699,8 +700,6 @@ WHERE  m.MAP_ID = :mapId
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Guard: cannot deactivate the primary code.
-                // Primary = the active row in the same MAP_ID with the highest EFFECTIVE_START_DATE.
                 if (!isActive)
                 {
                     using var checkCmd = new OracleCommand(@"
@@ -768,8 +767,9 @@ WHERE  MAP_DTL_ID   = :dtlId";
             throw;
         }
     }
+    #endregion
 
-    // ── Write: Edit DEPT_CODE + date range ───────────────────────────────────
+    #region Write: Edit DEPT_CODE + date range
 
     public async Task EditDeptCodeAsync(
         long dtlId, string deptCode, string deptName,
@@ -784,7 +784,6 @@ WHERE  MAP_DTL_ID   = :dtlId";
                 conn.Open();
                 using var tx = conn.BeginTransaction();
 
-                // Step 1 — verify DTL row exists
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -803,7 +802,6 @@ WHERE  MAP_DTL_ID   = :dtlId";
                     }
                 }
 
-                // Step 2 — check code uniqueness (allow same code on the same DTL row)
                 {
                     var sw = Stopwatch.StartNew();
                     using var cmd = new OracleCommand(
@@ -917,8 +915,9 @@ WHERE  MAP_ID = (
             throw;
         }
     }
+    #endregion
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    #region Helpers
 
     private static IReadOnlyList<DepartmentGroupVm> BuildGroups(DataTable dt)
     {
@@ -996,4 +995,5 @@ WHERE  MAP_ID = (
         return active?.DeptCode
                ?? dtls.OrderByDescending(d => d.EffectiveStart).FirstOrDefault()?.DeptCode;
     }
+    #endregion
 }

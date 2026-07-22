@@ -829,3 +829,53 @@
             width: 100%;
         }
 }
+
+/* ── จัดการ Project modal ── */
+.mp-modal-overlay { position: fixed; inset: 0; background: rgba(17,24,39,.5); z-index: 1050; align-items: flex-start; justify-content: center; }
+.mp-modal { background: #fff; border-radius: 12px; width: min(680px, 94vw); margin-top: 6vh; box-shadow: 0 20px 60px rgba(0,0,0,.28); max-height: 88vh; display: flex; flex-direction: column; }
+.mp-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px; border-bottom: 1px solid #eef0f2; }
+.mp-title { margin: 0; font-size: 19px; font-weight: 700; color: #111827; }
+.mp-close { border: none; background: none; font-size: 26px; line-height: 1; cursor: pointer; color: #9ca3af; }
+.mp-close:hover { color: #4b5563; }
+.mp-modal-body { padding: 24px; overflow-y: auto; }
+
+/* Budget Type segmented control (BAU / Project) — local to this modal. */
+.mp-typebar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.mp-type-label { font-size: 13px; color: #6b7280; }
+.seg-ctrl { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+.seg-btn { border: none; background: #fff; padding: 8px 20px; font-size: 14px; color: #374151; cursor: pointer; }
+.seg-btn + .seg-btn { border-left: 1px solid #d1d5db; }
+.seg-btn.active { background: #2563eb; color: #fff; font-weight: 600; }
+
+.mp-filter, .mp-search, .mp-create-grid { display: grid; align-items: end; margin-bottom: 20px; }
+.mp-filter { grid-template-columns: 1fr 150px; gap: 16px; }
+.mp-search { grid-template-columns: 1fr auto; gap: 12px; }
+.mp-create-grid { grid-template-columns: 1fr 160px auto; gap: 12px; margin-bottom: 0; }
+
+.mp-field { display: flex; flex-direction: column; }
+.mp-field label { font-size: 13px; color: #6b7280; margin-bottom: 6px; }
+.mp-field select, .mp-field input { height: 40px; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; color: #111827; background: #fff; box-sizing: border-box; }
+.mp-field select:focus, .mp-field input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+.mp-locked { background: #f3f4f6 !important; color: #6b7280 !important; cursor: not-allowed; }
+.mp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .3px; }
+
+.mp-btn { height: 40px; box-sizing: border-box; white-space: nowrap; align-self: end; display: inline-flex; align-items: center; justify-content: center; }
+
+.mp-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+.mp-table thead th { background: #f9fafb; font-size: 13px; text-transform: uppercase; letter-spacing: .3px; color: #6b7280; font-weight: 600; padding: 10px 12px; text-align: left; border-bottom: 1px solid #eee; }
+.mp-table tbody td { font-size: 14px; color: #111827; padding: 11px 12px; border-bottom: 1px solid #eee; }
+.mp-table th.mp-col-actions, .mp-table td.mp-actions { text-align: right; white-space: nowrap; }
+.mp-muted { color: #9ca3af; text-align: center; }
+.mp-link { border: none; background: none; cursor: pointer; font-size: 13px; padding: 0; font-weight: 600; }
+.mp-link + .mp-link { margin-left: 14px; }
+.mp-rename { color: #2563eb; }
+.mp-del { color: #dc2626; }
+.mp-lock { color: #9ca3af; font-size: 13px; }
+
+.mp-create { padding-top: 20px; border-top: 1px solid #eef0f2; }
+.mp-section-title { margin: 0 0 14px; font-size: 14px; font-weight: 600; color: #111827; }
+
+/* SweetAlert2 text input (rename dialog) — counter the app's global input{width:100%}
+   so border+padding stay inside the popup's side padding instead of overflowing the card. */
+.swal2-popup .swal2-input { box-sizing: border-box; width: calc(100% - 3em); margin-left: 1.5em; margin-right: 1.5em; }
+

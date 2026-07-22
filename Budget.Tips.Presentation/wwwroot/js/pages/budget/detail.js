@@ -8,6 +8,11 @@
     var requestGuid = __page.id     || '';
 
     /* ─── STATUS CONFIG ─── */
+    /**
+     * 'waitapprove' and 'approved' are obsolete statuses — no longer reachable
+     * via current transitions, but kept so old history rows still render a
+     * label/badge.
+     */
     var statusConfig = {
         'draft':       { label: 'แบบร่าง',             badge: 'bd-badge-draft',     canEdit: true  },
         'pending':     { label: 'ส่งแล้ว',               badge: 'bd-badge-pending',   canEdit: false },
@@ -16,35 +21,45 @@
         'editing':     { label: 'กำลังแก้ไข',            badge: 'bd-badge-editing',   canEdit: true  },
         'confirmed':   { label: 'ยืนยันงบประมาณแล้ว',   badge: 'bd-badge-confirmed', canEdit: false },
         'cancelled':   { label: 'ยกเลิก',               badge: 'bd-badge-cancelled', canEdit: false },
-        // obsolete — kept for display of old history rows
         'waitapprove': { label: 'รอพิจารณา',             badge: 'bd-badge-wait',      canEdit: false },
         'approved':    { label: 'อนุมัติแล้ว',           badge: 'bd-badge-approved',  canEdit: false }
     };
 
     /* ─── ACTION CONFIG ─── */
-    // apiAction: 'submit' | 'cancel' | 'review-action' | null
-    // apiKey: the action string sent to POST /api/budget/{id}/action
+    /**
+     * apiAction: 'submit' | 'cancel' | 'review-action' | null
+     * apiKey: the action string sent to POST /api/budget/{id}/action
+     *
+     * open-edit — reviewer sends a To-Account item straight back for editing
+     * (authoritative, reason required). Pending → Editing — NOT a rejection.
+     *
+     * req-edit — drafter requests to edit a To-Account item BEFORE approval
+     * (gated): Pending → Revise; the reviewer then approves (→Editing) or
+     * denies (→back to To Account).
+     */
     var actionConfig = {
         'send':          { label: 'ส่งตรวจสอบ',        btnClass: 'btn-primary',            required: false, nextStatus: 'pending',   activityLabel: 'ส่งคำขอตรวจสอบแล้ว',         apiAction: 'submit',        apiKey: null              },
         'cancel':        { label: 'ยกเลิกคำขอ',         btnClass: 'bd-btn-danger-outline',  required: true,  nextStatus: 'cancelled', activityLabel: 'ยกเลิกคำขอ',                  apiAction: 'cancel',        apiKey: null              },
         'confirm':       { label: 'ยืนยันงบประมาณ',     btnClass: 'btn-success',            required: false, nextStatus: 'confirmed', activityLabel: 'ยืนยันงบประมาณแล้ว',          apiAction: 'review-action', apiKey: 'confirm'         },
-        // Reviewer sends a To-Account item straight back for editing (authoritative,
-        // reason required). Pending → Editing — NOT a rejection.
         'open-edit':     { label: 'ส่งกลับแก้ไข',       btnClass: 'bd-btn-warning-outline', required: true,  nextStatus: 'editing',   activityLabel: 'ส่งกลับให้แก้ไข',             apiAction: 'review-action', apiKey: 'open-edit'       },
         'reject':        { label: 'ไม่ผ่าน',             btnClass: 'bd-btn-danger-outline',  required: true,  nextStatus: 'fail',      activityLabel: 'ไม่ผ่านการตรวจสอบ',           apiAction: 'review-action', apiKey: 'reject'          },
         'approve':       { label: 'อนุมัติให้แก้ไข',    btnClass: 'btn-success',            required: false, nextStatus: 'editing',   activityLabel: 'อนุมัติให้แก้ไขงบประมาณ',    apiAction: 'review-action', apiKey: 'approve-revise'  },
         'req-revise':    { label: 'ขอแก้ไขงบประมาณ',    btnClass: 'btn-outline',            required: true,  nextStatus: 'revise',    activityLabel: 'ขอแก้ไขหลังยืนยันงบประมาณ',  apiAction: 'review-action', apiKey: 'req-revise'      },
-        // Drafter requests to edit a To-Account item BEFORE approval (gated): Pending →
-        // Revise; the reviewer then approves (→Editing) or denies (→back to To Account).
         'req-edit':      { label: 'ขอแก้ไข',            btnClass: 'btn-outline',            required: true,  nextStatus: 'revise',    activityLabel: 'ขอแก้ไขก่อนอนุมัติ',          apiAction: 'review-action', apiKey: 'req-edit'        },
         'reject-revise': { label: 'ปฏิเสธคำขอแก้ไข',   btnClass: 'bd-btn-danger-outline',  required: true,  nextStatus: 'confirmed', activityLabel: 'ปฏิเสธคำขอแก้ไขงบประมาณ',   apiAction: 'review-action', apiKey: 'deny-revise'     }
     };
 
     /* ─── ACTIONS MAP ─── */
+    /**
+     * Per-item actions available for each role/status. Bulk-only actions are
+     * intentionally absent here: role-requester's send/cancel are centralised
+     * in the "Send to Account" / "Update to Account" bulk flow on Budget
+     * Overview; role-approver's confirm/reject are centralised in the bulk
+     * "approve all departments" flow — only send-back-for-edit remains
+     * per-item.
+     */
     var actionsMap = {
         'role-requester': {
-            // Submission is centralised in the bulk "Send to Account" / "Update to Account"
-            // flow on Budget Overview — no per-item ส่งตรวจสอบ/ยกเลิกคำขอ here.
             'draft':       [],
             'fail':        [],
             'editing':     [],
@@ -56,9 +71,6 @@
             'approved':    []
         },
         'role-approver': {
-            // confirm + reject removed — per-item approve/reject retired in favour of
-            // the bulk "approve all departments" flow (workflow redesign). Only the
-            // send-back-for-edit action remains here.
             'pending':     ['open-edit'],
             'revise':      ['approve', 'reject-revise'],
             'draft':       [],
@@ -195,7 +207,7 @@
         if (cfg.apiAction === 'submit') {
             if (popupConfirm) popupConfirm.disabled = true;
             try {
-                var res = await fetch(window.apiUrl('api/budget/' + requestGuid + '/submit'), {
+                var res = await fetch(btApi.budget.submit(requestGuid), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({})
@@ -239,7 +251,7 @@
         if (cfg.apiAction === 'cancel') {
             if (popupConfirm) popupConfirm.disabled = true;
             try {
-                var res = await fetch(window.apiUrl('api/budget/' + requestGuid + '/cancel'), {
+                var res = await fetch(btApi.budget.cancel(requestGuid), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ reason: reason })
@@ -284,7 +296,7 @@
         if (cfg.apiAction === 'review-action') {
             if (popupConfirm) popupConfirm.disabled = true;
             try {
-                var res = await fetch(window.apiUrl('api/budget/' + requestGuid + '/action'), {
+                var res = await fetch(btApi.budget.reviewAction(requestGuid), {
                     method:  'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body:    JSON.stringify({ action: cfg.apiKey, remark: reason || null })
@@ -451,6 +463,13 @@
     });
 
     /* ─── COLLAPSIBLE BUDGET ROWS ─── */
+    /**
+     * Freeze-pane / sticky behavior: table.css keys off the row's
+     * data-expanded attribute, so flipping dataset.expanded is enough to opt
+     * the row into sticky. The IntersectionObserver is still attached so the
+     * row releases at its zone-end (the last month-row for this category)
+     * instead of clinging until the end of the tbody.
+     */
     document.querySelectorAll('.bd-cat-row').forEach(function (row) {
         row.addEventListener('click', function () {
             var key     = this.dataset.cat;
@@ -462,12 +481,6 @@
             this.dataset.expanded = exp ? 'false' : 'true';
             if (chevron) chevron.style.transform = exp ? '' : 'rotate(90deg)';
 
-            // Phase 1 freeze panes — Detail page uses the data-expanded
-            // attribute selector in table.css, so flipping dataset.expanded
-            // is enough to opt the row into sticky. We still attach the
-            // IntersectionObserver so the row releases at its zone-end (the
-            // last month-row for this category) instead of clinging until
-            // the end of the tbody.
             var self = this;
             if (!exp /* just transitioned to expanded=true */) {
                 window.btStickyAttach && window.btStickyAttach(self, function () {
@@ -480,12 +493,15 @@
         });
     });
 
-    /* ─── COLLAPSIBLE GROUP HEADER ROWS (Brain + Asset summary) ───
-       Mirrors Create Step 2's assetToggleGroup exactly: open-state is read from
-       the DOM (first item's display), the › / ⌄ chevron is text-swapped, and
-       collapsing cascade-closes each item's month rows + resets the item chevron.
-       Scoped to .bd-group-row so the Opex section rows (plain .bd-section-row)
-       stay non-collapsible. Items start collapsed (display:none in markup). */
+    /**
+     * Collapsible group header rows (Brain + Asset summary). Mirrors Create
+     * Step 2's assetToggleGroup exactly: open-state is read from the DOM
+     * (first item's display), the › / ⌄ chevron is text-swapped, and
+     * collapsing cascade-closes each item's month rows + resets the item
+     * chevron. Scoped to .bd-group-row so the Opex section rows (plain
+     * .bd-section-row) stay non-collapsible. Items start collapsed
+     * (display:none in markup).
+     */
     document.querySelectorAll('.bd-group-row').forEach(function (groupRow) {
         groupRow.addEventListener('click', function () {
             var key     = this.dataset.section;
@@ -498,7 +514,6 @@
             items.forEach(function (item) {
                 item.style.display = isOpen ? 'none' : '';
                 if (isOpen) {
-                    // Cascade close: hide each item's month rows + reset its chevron.
                     var catId = item.dataset.cat;
                     if (catId) {
                         table.querySelectorAll('.month-row[data-parent="' + catId + '"]')
@@ -562,7 +577,6 @@
     renderStatus();
     renderActions();
 
-    /* create popup dynamically if not in DOM */
     if (!document.getElementById('bd-action-popup')) {
         var popupEl = document.createElement('div');
         popupEl.innerHTML =
@@ -612,11 +626,17 @@
         }
     }
 
-    /* ─── DETAIL TABLE FILTER (entry-status radio + live keyword search) ───
-       Shared by the สรุปงบประมาณ / สมองกล / Asset tabs. A cat-row shows when it matches
-       BOTH the radio mode (all/filled/empty) AND the search box (auto-filter by the
-       account/item label in the first column — name or code). Section + subtotal rows
-       hide when all their cat-rows are filtered out. */
+    /**
+     * Detail table filter (entry-status radio + live keyword search). Shared
+     * by the สรุปงบประมาณ / สมองกล / Asset tabs. A cat-row shows when it
+     * matches BOTH the radio mode (all/filled/empty) AND the search box
+     * (auto-filter by the account/item label in the first column — name or
+     * code); its month-rows (if expanded) follow the same show/hide. Section
+     * + subtotal rows hide only when they have cat-rows and all of them were
+     * filtered out — a group that's empty by structure (0 cat-rows, e.g. a
+     * brain CT group with no data) must still show its header, or the fixed
+     * 4-group layout would break.
+     */
     function filterDetailTable(tableId, radioName, searchId) {
         var table = document.getElementById(tableId);
         if (!table) return;
@@ -634,7 +654,6 @@
             var show     = modeOk && textOk;
             row.style.display = show ? '' : 'none';
 
-            // ซ่อน/แสดง month-row ที่แตกออกมาด้วย
             var catId = row.dataset.cat;
             if (catId) {
                 table.querySelectorAll('tr.month-row[data-parent="' + catId + '"]')
@@ -644,9 +663,6 @@
             }
         });
 
-        // ซ่อน section-row + subtotal เฉพาะตอนที่มี cat-row แต่ถูกกรองออกหมด — กลุ่มที่ว่าง
-        // เปล่าอยู่แล้วโดยโครงสร้าง (0 cat-rows, เช่น brain CT ที่ไม่มีข้อมูล) ต้องยังคงแสดง
-        // หัวข้อไว้เสมอ ไม่งั้นตัวกรองจะซ่อนกลุ่มว่างทันทีและทำลาย layout 4 กลุ่มคงที่
         table.querySelectorAll('tr.bd-section-row[data-section]').forEach(function (secRow) {
             var key = secRow.dataset.section;
             var catRows = table.querySelectorAll('tr.bd-cat-row[data-section="' + key + '"]');
@@ -675,24 +691,28 @@
     };
 
     /* ─── ASSET TAB SWITCH (Tab 5) ─── */
+    /**
+     * Switches the active tab in the account breakdown (Asset tab). Toggling
+     * `.active` matches the `.abb-tab.active` CSS rule. Monthly Actual/Forecast
+     * cell IDs (`abb-actual-{m}`, `abb-main-{m}`, m = 1..12) match the Create
+     * wizard's naming convention. Does NOT filter assetSummaryTable — every
+     * section always renders here; filtering is handled separately by
+     * applyAssetFilter (radio: all / has-value / no-value).
+     */
     window.switchAssetTab = function (btn, accountCode) {
         var data = (window.__assetData || {})[accountCode];
         if (!data) return;
 
-        // 1. Toggle active tab (.active matches CSS rule .abb-tab.active)
         document.querySelectorAll('#abbTabs .abb-tab').forEach(function (b) {
             b.classList.toggle('active', b.dataset.accountCode === accountCode);
         });
 
-        // 2. Update budget card (inside banner)
         var labelEl = document.getElementById('abbAccountLabel');
         var valueEl = document.getElementById('abbBudgetValue');
         if (labelEl) labelEl.textContent = 'งบประมาณรวม (' + accountCode + ')';
         if (valueEl) valueEl.textContent =
             (data.budget || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 });
 
-        // 3. Update monthly Actual + Forecast rows
-        //    IDs match Create wizard: abb-actual-{m}, abb-main-{m} (m = 1..12)
         var fmt = function (v) {
             return v === 0 ? '0' : Number(v).toLocaleString('th-TH');
         };
@@ -711,9 +731,6 @@
         var fTotEl = document.getElementById('abb-main-total');
         if (aTotEl) aTotEl.textContent = fmt(actualTotal);
         if (fTotEl) fTotEl.textContent = fmt(forecastTotal);
-
-        // NOTE: ตาราง (assetSummaryTable) ไม่ถูก filter — แสดงทุก section เสมอ
-        // การ filter ใช้ applyAssetFilter แยกต่างหาก (radio: ทั้งหมด/มีค่า/ไม่มีค่า)
     };
 
     /* ─── ASSET FILTER (Tab 5) — radio + search both call this (param ignored) ─── */
@@ -721,11 +738,13 @@
         filterDetailTable('assetSummaryTable', 'assetFilter', 'assetSearch');
     };
 
-    /* ─── Negative-value coloring on initial load ───────────────────────────
-       This file's <script> tag sits at the bottom of Detail.cshtml's body, so
-       the tables are already in the DOM by the time this IIFE runs — no
-       DOMContentLoaded wrapper needed (matches the rest of this file, which
-       runs its top-level setup the same way). */
+    /**
+     * Negative-value coloring on initial load. This file's <script> tag sits
+     * at the bottom of Detail.cshtml's body, so the tables are already in the
+     * DOM by the time this IIFE runs — no DOMContentLoaded wrapper needed
+     * (matches the rest of this file, which runs its top-level setup the
+     * same way).
+     */
     if (typeof window.btColorizeNegatives === 'function') {
         ['budgetSummaryTable', 'brainSummaryTable', 'assetSummaryTable'].forEach(function (id) {
             window.btColorizeNegatives(document.getElementById(id));
@@ -733,3 +752,167 @@
     }
 
 }());
+
+/* ─── COMMENT EDITOR (Quill) + ATTACHMENT + SEND ─── */
+const quill = new Quill('#bd-quill-editor', {
+    theme: 'snow',
+    placeholder: 'เขียนความคิดเห็น...',
+    modules: {
+        toolbar: [
+            [{ 'header': [1, 2, 3, false] }],
+            ['bold', 'italic', 'underline', 'strike'],
+            [{ 'color': [] }, { 'background': [] }],
+            [{ 'list': 'ordered' }, { 'list': 'bullet' }],
+            ['blockquote', 'code-block'],
+            ['link', 'image'],
+            [{ 'align': [] }],
+            ['clean']
+        ]
+    }
+});
+
+// ── Image upload helper ────────────────────────────────────────
+async function uploadAndInsertImage(file) {
+    const MAX_IMG = 5 * 1024 * 1024;
+    if (file.size > MAX_IMG) {
+        alert('ขนาดรูปภาพต้องไม่เกิน 5 MB');
+        return;
+    }
+    const form = new FormData();
+    form.append('file', file);
+    let url;
+    try {
+        const res = await fetch(btApi.budget.image(), { method: 'POST', body: form });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert(err.error || 'ไม่สามารถอัปโหลดรูปภาพได้');
+            return;
+        }
+        ({ url } = await res.json());
+    } catch {
+        alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+        return;
+    }
+    const range = quill.getSelection(true);
+    quill.insertEmbed(range ? range.index : quill.getLength(), 'image', url, 'user');
+    quill.setSelection((range ? range.index : quill.getLength()) + 1);
+}
+
+// Replace default image handler (which prompts for base64)
+quill.getModule('toolbar').addHandler('image', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/gif,image/webp';
+    input.onchange = () => { if (input.files[0]) uploadAndInsertImage(input.files[0]); };
+    input.click();
+});
+
+quill.root.addEventListener('paste', (e) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imgItem = items.find(i => i.type.startsWith('image/'));
+    if (!imgItem) return;          // let Quill handle text paste normally
+    e.preventDefault();
+    const file = imgItem.getAsFile();
+    if (file) uploadAndInsertImage(file);
+});
+
+quill.root.addEventListener('dragover', (e) => e.preventDefault());
+quill.root.addEventListener('drop', (e) => {
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    const imgFile = files.find(f => f.type.startsWith('image/'));
+    if (!imgFile) return;
+    e.preventDefault();
+    uploadAndInsertImage(imgFile);
+});
+
+const MAX_CHARS = 1800;
+const WARN_THRESHOLD = 1620; // 90%
+quill.on('text-change', function () {
+    const len     = quill.getLength() - 1; // Quill always counts trailing \n
+    const counter = document.getElementById('bd-char-counter');
+    counter.textContent = `${len} / ${MAX_CHARS}`;
+    counter.classList.toggle('bd-counter-warn',  len >= WARN_THRESHOLD && len < MAX_CHARS);
+    counter.classList.toggle('bd-counter-limit', len >= MAX_CHARS);
+});
+
+// requestGuid is available via window.__bdPage.id (set above)
+var requestGuid = (window.__bdPage || {}).id || '';
+
+// ── File attachment handlers ──────────────────────────────
+document.getElementById('bd-attach-btn')?.addEventListener('click', () => {
+    document.getElementById('bd-file-input').click();
+});
+
+document.getElementById('bd-file-input')?.addEventListener('change', function () {
+    const file = this.files[0];
+    if (!file) return;
+    document.getElementById('bd-file-preview-name').textContent = file.name;
+    document.getElementById('bd-file-preview').style.display = 'flex';
+});
+
+document.getElementById('bd-file-remove')?.addEventListener('click', () => {
+    document.getElementById('bd-file-input').value = '';
+    document.getElementById('bd-file-preview').style.display = 'none';
+});
+
+// ── Send comment (with optional file upload) ──────────────
+document.getElementById('bd-send-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('bd-send-btn');
+    try {
+        // Use root.innerHTML — works across all Quill versions
+        const html      = (quill.root.innerHTML || '').trim();
+        const textOnly  = quill.getText().trim();
+        const fileInput = document.getElementById('bd-file-input');
+        const hasFile   = fileInput.files.length > 0;
+
+        if ((!textOnly || textOnly === '\n') && !hasFile) return;
+
+        if (textOnly.replace(/\n$/, '').length > MAX_CHARS) {
+            alert('ข้อความยาวเกิน ' + MAX_CHARS + ' ตัวอักษร');
+            return;
+        }
+
+        if (btn) btn.disabled = true;
+
+        let attachmentPath = null;
+        if (hasFile) {
+            const fd = new FormData();
+            fd.append('file', fileInput.files[0]);
+            const upRes = await fetch(btApi.budget.attachment(), {
+                method: 'POST', body: fd
+            });
+            if (!upRes.ok) {
+                alert('อัปโหลดไฟล์ไม่สำเร็จ (' + upRes.status + ')');
+                return;
+            }
+            const upData = await upRes.json();
+            attachmentPath = upData.url;
+        }
+
+        const res = await fetch(btApi.budget.comment(requestGuid), {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ text: html, attachmentPath })
+        });
+
+        if (res.ok) {
+            quill.setText('');
+            fileInput.value = '';
+            document.getElementById('bd-file-preview').style.display = 'none';
+            location.reload();
+        } else {
+            let msg = 'ส่งความคิดเห็นไม่สำเร็จ (' + res.status + ')';
+            try {
+                const err = await res.json();
+                if (err?.error) msg += ': ' + err.error;
+            } catch { /* ignore non-JSON body */ }
+            alert(msg);
+            console.error('[AddComment] API error', res.status);
+        }
+    } catch (ex) {
+        console.error('[AddComment] Unexpected error:', ex);
+        alert('เกิดข้อผิดพลาดที่ไม่คาดคิด กรุณาลองใหม่');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});

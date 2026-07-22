@@ -1,9 +1,12 @@
 // ================================
 // จัดการ Project — Budget Overview modal
-// Creates Projects with DB-generated codes (SP_CREATE_PROJECT_WEBAPP) and lists existing
-// Project-codes for the selected department + fiscal year (forced to 2027 this phase).
-// Reuses window.apiUrl (defined for the page alongside overview.js).
 // ================================
+/**
+ * Creates Projects with DB-generated codes (SP_CREATE_PROJECT_WEBAPP) and
+ * lists existing Project-codes for the selected department + fiscal year
+ * (forced to 2027 this phase). Reuses window.apiUrl (defined for the page
+ * alongside overview.js).
+ */
 (function () {
     "use strict";
 
@@ -25,13 +28,16 @@
     const mapId = () => (deptSel ? deptSel.value : "");
 
     // ── BAU shown in the SAME table as Projects ──
-    // BAU has no project master, so it is the single BAU budget request per dept+year.
-    // The Project list + a BAU row (if one exists) are merged into the shared table.
+    /**
+     * BAU has no project master, so it is the single BAU budget request per
+     * dept+year. The Project list + a BAU row (if one exists) are merged into
+     * the shared table.
+     */
     const bauCreate = $("mp-bau-create");
     const fyValue   = () => (($("mp-year") && $("mp-year").value) || "2027");
     let   bauExists = false;   // a BAU budget already exists for the selected dept/year
 
-    // Load the project list, then prepend the BAU row (if a BAU budget exists for dept+year).
+    /** Load the project list, then prepend the BAU row (if a BAU budget exists for dept+year). */
     async function loadAll() {
         await loadList();
         await loadBauRow();
@@ -44,7 +50,7 @@
         let bauDeletable = false;
         try {
             const q   = new URLSearchParams({ mapId: id, fiscalYear: fyValue(), budgetType: "BAU" });
-            const res = await fetch(window.apiUrl(`api/budget/check-exists?${q}`));
+            const res = await fetch(`${btApi.budget.checkExists()}?${q}`);
             const d   = await res.json().catch(() => ({}));
             bauExists = !!(d && d.found);
             // Only a Draft BAU may be deleted here; once it is "To Account" (Pending) or beyond, no delete.
@@ -70,7 +76,7 @@
         // BAU always shows as one row per dept+year (like the Budget Overview). Created → can
         // edit/delete; not created yet → read-only "— ยังไม่สร้าง —" (use the สร้าง BAU button).
         const actions = bauExists
-            ? `<a class="mp-link mp-rename" href="${window.apiUrl("Budget/Edit/" + guid)}">แก้ไข</a>` +
+            ? `<a class="mp-link mp-rename" href="${btApi.pages.budgetEdit(guid)}">แก้ไข</a>` +
               (bauDeletable
                 ? `<button type="button" class="mp-link mp-del" data-guid="${guid}">ลบ</button>`
                 : `<span class="mp-lock" title="ส่งแล้ว — ลบไม่ได้"><i class="fa-solid fa-lock"></i></span>`)
@@ -81,8 +87,11 @@
         tbody.insertBefore(tr, tbody.firstChild);
     }
 
-    // สร้าง BAU — create a header-only BAU draft (no lines; name fixed = "BAU", no code) so it
-    // appears as a row in this table; the actual budget is filled in later via "แก้ไข".
+    /**
+     * สร้าง BAU — create a header-only BAU draft (no lines; name fixed =
+     * "BAU", no code) so it appears as a row in this table; the actual
+     * budget is filled in later via "แก้ไข".
+     */
     async function createBau() {
         const id = mapId();
         if (!id) { Swal.fire({ icon: "warning", title: "กรุณาเลือกแผนก" }); return; }
@@ -92,7 +101,7 @@
         try {
             // Live re-check: the cached bauExists flag may be stale (another tab created it).
             const q      = new URLSearchParams({ mapId: id, fiscalYear: fyValue(), budgetType: "BAU" });
-            const chkRes = await fetch(window.apiUrl(`api/budget/check-exists?${q}`));
+            const chkRes = await fetch(`${btApi.budget.checkExists()}?${q}`);
             const chkData = await chkRes.json().catch(() => ({}));
             if (chkData && chkData.found) {
                 bauExists = true;
@@ -106,7 +115,7 @@
                 budgetType: "BAU", projectCode: null, notes: null,
                 totalBudget: 0, totalForecast: 0, status: "Draft", lines: []
             };
-            const res = await fetch(window.apiUrl("api/budget/save"), {
+            const res = await fetch(btApi.budget.save(), {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload)
             });
@@ -139,7 +148,7 @@
         });
         if (!isConfirmed) return;
         try {
-            const res = await fetch(window.apiUrl(`api/budget/${encodeURIComponent(guid)}/cancel`), {
+            const res = await fetch(btApi.budget.cancel(guid), {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    JSON.stringify({ reason: "ลบจากหน้าเพิ่มงบประมาณ" })
@@ -164,8 +173,11 @@
         ));
     }
 
-    // Reload the Budget Overview table + KPI cards behind the modal. overview.js exposes
-    // applyFilters() as a page-global; guarded so it's a no-op if that script isn't present.
+    /**
+     * Reload the Budget Overview table + KPI cards behind the modal.
+     * overview.js exposes applyFilters() as a page-global; guarded so it's a
+     * no-op if that script isn't present.
+     */
     function refreshOverview() {
         if (typeof window.applyFilters === "function") window.applyFilters();
     }
@@ -181,7 +193,7 @@
         const q  = new URLSearchParams({ mapId: id });
         if (kw) q.set("keyword", kw);
         try {
-            const res  = await fetch(window.apiUrl(`api/projects/manage?${q}`));
+            const res  = await fetch(`${btApi.projects.manage()}?${q}`);
             const data = await res.json();
             renderRows(Array.isArray(data) ? data : []);
         } catch (err) {
@@ -190,6 +202,12 @@
         }
     }
 
+    /**
+     * Only master-created projects can be renamed/deleted. Activity-derived
+     * (orphan) rows — same legacy data shown in the overview — are
+     * read-only. Budgeted master projects are locked (server also enforces
+     * this with a 409).
+     */
     function renderRows(items) {
         if (!tbody) return;
         tbody.innerHTML = "";
@@ -200,9 +218,6 @@
         items.forEach((p) => {
             const code = esc(p.projectCode);
             const name = esc(p.projectName || "");
-            // Only master-created projects can be renamed/deleted. Activity-derived (orphan)
-            // rows — same legacy data shown in the overview — are read-only. Budgeted master
-            // projects are locked (server also enforces this with a 409).
             let actions;
             if (!p.isMaster) {
                 actions = `<span class="mp-muted">ข้อมูลเดิม</span>`;
@@ -233,7 +248,7 @@
         });
         if (!isConfirmed) return;
         try {
-            const res = await fetch(window.apiUrl(`api/projects/${encodeURIComponent(code)}`), {
+            const res = await fetch(btApi.projects.byCode(code), {
                 method:  "PUT",
                 headers: { "Content-Type": "application/json" },
                 body:    JSON.stringify({ projectName: value.trim() })
@@ -264,7 +279,7 @@
         });
         if (!isConfirmed) return;
         try {
-            const res = await fetch(window.apiUrl(`api/projects/${encodeURIComponent(code)}`), { method: "DELETE" });
+            const res = await fetch(btApi.projects.byCode(code), { method: "DELETE" });
             if (res.ok) {
                 await Swal.fire({ icon: "success", title: "ลบแล้ว", timer: 1400, showConfirmButton: false });
                 await loadPreview();
@@ -286,7 +301,7 @@
         if (!preview) return;
         if (!id) { preview.value = ""; return; }
         try {
-            const res  = await fetch(window.apiUrl(`api/projects/preview-code?mapId=${encodeURIComponent(id)}`));
+            const res  = await fetch(`${btApi.projects.previewCode()}?mapId=${encodeURIComponent(id)}`);
             const data = await res.json().catch(() => ({}));
             preview.value = (res.ok && data && data.code) ? data.code : "—";
         } catch {
@@ -303,7 +318,7 @@
 
         if (createBtn) createBtn.disabled = true;
         try {
-            const res  = await fetch(window.apiUrl("api/projects/auto"), {
+            const res  = await fetch(btApi.projects.auto(), {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    JSON.stringify({ mapId: Number(id), projectName: name })

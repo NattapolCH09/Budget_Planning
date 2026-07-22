@@ -5,12 +5,17 @@ namespace Budget.Tips.Application.ViewModels.Budget;
 /// Carries the keys (MapId / BudgetType / ProjectCode) that the list-row
 /// <c>BudgetRequestVm</c> drops, so the handler can match a request to a project.
 /// </summary>
+/// <param name="Id">BudgetIdEncoder.ToGuid(REQUEST_ID).</param>
+/// <param name="BudgetType">"BAU" | "Project".</param>
+/// <param name="ProjectCode">null for a BAU header.</param>
+/// <param name="Status">Raw Oracle status string (Draft/Pending/…).</param>
+/// <param name="RequestCode">Human-readable ref; null for legacy rows.</param>
 public sealed record BudgetRequestOverviewRow(
-    Guid     Id,             // BudgetIdEncoder.ToGuid(REQUEST_ID)
+    Guid     Id,
     long     MapId,
     int      FiscalYear,
-    string   BudgetType,     // "BAU" | "Project"
-    string?  ProjectCode,    // null for a BAU header
-    string   Status,         // raw Oracle status string (Draft/Pending/…)
-    string?  RequestCode,    // human-readable ref; null for legacy rows
+    string   BudgetType,
+    string?  ProjectCode,
+    string   Status,
+    string?  RequestCode,
     decimal? TotalBudget);

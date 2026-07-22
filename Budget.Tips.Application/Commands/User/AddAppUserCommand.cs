@@ -20,6 +20,10 @@ public sealed class AddAppUserCommandHandler : IRequestHandler<AddAppUserCommand
     private readonly IUserPermissionRepository _repo;
     public AddAppUserCommandHandler(IUserPermissionRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Drafter with zero departments is allowed but warned — UI may want to block.
+    /// Repo enforces nothing here; downstream features filter to zero rows.
+    /// </summary>
     public async Task<long> Handle(AddAppUserCommand cmd, CancellationToken ct)
     {
         var userId = UserIdNormalizer.Normalize(cmd.UserId);
@@ -28,8 +32,6 @@ public sealed class AddAppUserCommandHandler : IRequestHandler<AddAppUserCommand
 
         if (cmd.Role == AppRole.Drafter && (cmd.MapIds is null || cmd.MapIds.Count == 0))
         {
-            // Drafter with zero departments is allowed but warned — UI may want to block.
-            // Repo enforces nothing here; downstream features filter to zero rows.
         }
 
         if (cmd.Role != AppRole.Drafter && cmd.MapIds is { Count: > 0 })

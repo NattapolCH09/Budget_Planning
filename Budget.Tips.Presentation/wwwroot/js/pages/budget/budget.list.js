@@ -41,9 +41,11 @@
     };
 
     // ---------- helpers ----------
+    /**
+     * Single source of truth — see FiscalCalendarOptions / window.btConfig.
+     * AvailableFiscalYears is currently [2027] only.
+     */
     function fillYears() {
-        // Single source of truth — see FiscalCalendarOptions / window.btConfig.
-        // Phase 1: AvailableFiscalYears is [2027] only.
         const cfg     = window.btConfig || {};
         const def     = cfg.defaultFiscalYear || new Date().getFullYear();
         const years   = (cfg.availableFiscalYears && cfg.availableFiscalYears.length)
@@ -197,7 +199,7 @@
     function row(x) {
         const statusText = getStatusText(x);
         const id = getId(x);
-        return `<tr class="bt-row" data-href="${window.apiUrl('Budget/Detail/' + id)}">
+        return `<tr class="bt-row" data-href="${btApi.pages.budgetDetail(id)}">
         <td>
           <div style="font-weight:700">${escapeHtml(getTitle(x) || '')}</div>
           <div class="text-muted" style="font-size:12px">${escapeHtml(getCenter(x) || '')}</div>
@@ -422,7 +424,7 @@
             paginateAndRender();
         });
 
-        // ✅ sort: click/keyboard on header
+        // sort: click/keyboard on header
         el.thead?.addEventListener('click', (e) => {
             const th = e.target.closest('th[data-sort]');
             if (!th) return;

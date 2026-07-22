@@ -1,0 +1,118 @@
+/* ── Card header ── */
+.bt-card-header { display:flex;align-items:center;justify-content:space-between;
+                  gap:12px;padding:20px 24px;border-bottom:1px solid #f1f5f9;
+                  flex-wrap:wrap; }
+.bt-card-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+
+/* ── Filter grid ── */
+.um-filter-grid {
+    display:grid;
+    grid-template-columns:1.5fr 1fr 1.5fr 1.1fr;
+    gap:16px;
+    align-items:end;
+}
+@media (max-width: 900px) {
+    .um-filter-grid { grid-template-columns:1fr 1fr; }
+}
+@media (max-width: 560px) {
+    .um-filter-grid { grid-template-columns:1fr; }
+}
+.bt-field label { display:block;font-size:.82rem;font-weight:600;
+                  color:#374151;margin-bottom:4px; }
+.bt-input { width:100%;padding:8px 12px;border:1px solid #d1d5db;
+            border-radius:6px;font-size:.9rem;color:#1e293b;
+            background:#fff;outline:none;transition:border-color .15s; }
+.bt-input:focus { border-color:#1e3a8a; }
+.bt-select { appearance:auto; }
+.um-radio-row { display:flex;gap:12px;padding-top:8px;flex-wrap:wrap; }
+.um-radio-label { display:inline-flex;align-items:center;gap:6px;
+                  font-size:.88rem;cursor:pointer;color:#374151; }
+.um-radio-label input { margin:0; }
+
+.um-filter-actions {
+    margin-top:16px;display:flex;justify-content:flex-end;
+    align-items:center;gap:8px;
+}
+.bt-link { color:#64748b;text-decoration:none;font-size:.88rem;
+           border-radius:6px;transition:color .1s; }
+.bt-link:hover { color:#1e3a8a;text-decoration:underline; }
+
+/* ── Table ── */
+#tblUsers th, #tblUsers td { padding:12px 16px;vertical-align:middle; }
+#tblUsers tbody tr { border-top:1px solid #f1f5f9;transition:background .1s; }
+#tblUsers tbody tr:first-child { border-top:none; }
+#tblUsers tbody tr:hover { background:#f8fafc; }
+
+.user-id { font-family:ui-monospace,"SF Mono",monospace;font-size:.85em;
+           color:#1e293b;background:#f1f5f9;padding:2px 6px;border-radius:4px;
+           font-weight:600; }
+
+/* ── Role badges ── */
+.badge-role          { display:inline-block;padding:3px 10px;border-radius:999px;
+                       font-size:.78rem;font-weight:700;white-space:nowrap; }
+.badge-role-admin    { background:#ede9fe;color:#6d28d9; }
+.badge-role-reviewer { background:#fef3c7;color:#92400e; }
+.badge-role-drafter  { background:#dbeafe;color:#1e40af; }
+
+.badge-status          { display:inline-block;padding:2px 10px;border-radius:999px;
+                         font-size:.75rem;font-weight:600; }
+.badge-status-active   { background:#dcfce7;color:#166534; }
+.badge-status-inactive { background:#f1f5f9;color:#64748b; }
+
+.badge-count { display:inline-block;min-width:28px;padding:2px 8px;
+               background:#f1f5f9;color:#475569;border-radius:999px;
+               font-size:.8rem;font-weight:600;text-align:center; }
+
+.btn-view-detail { display:inline-flex;align-items:center;gap:6px;
+                   padding:6px 14px;background:#1e3a8a;color:#fff;
+                   border-radius:6px;font-size:.82rem;text-decoration:none;
+                   white-space:nowrap;transition:background .15s; }
+.btn-view-detail:hover { background:#1e40af;color:#fff; }
+
+/* ── Empty state ── */
+.um-empty-state { text-align:center;color:#94a3b8;padding:40px 24px; }
+.um-empty-state i { font-size:2rem;margin-bottom:8px;display:block; }
+.um-empty-state div { font-size:.95rem; }
+
+/* ── Pager ── */
+.bt-table-footer { display:flex;align-items:center;justify-content:space-between;
+                   gap:12px;padding:12px 24px;border-top:1px solid #f1f5f9;
+                   flex-wrap:wrap; }
+.bt-page-info { color:#64748b;font-size:.85rem; }
+.bt-pagination { display:flex;align-items:center;gap:4px;flex-wrap:wrap; }
+.bt-page-btn {
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:32px;height:32px;padding:0 8px;
+    border:1px solid #e5e7eb;background:#fff;color:#475569;
+    border-radius:6px;font-size:.85rem;text-decoration:none;
+    transition:background .1s,color .1s,border-color .1s;
+}
+.bt-page-btn:hover:not(.disabled):not(.active) { background:#f8fafc; }
+.bt-page-btn.active   { background:#1e3a8a;color:#fff;border-color:#1e3a8a; }
+.bt-page-btn.disabled { color:#cbd5e1;pointer-events:none;background:#f9fafb; }
+.bt-page-size { display:flex;align-items:center;gap:6px;margin-left:8px;
+                font-size:.85rem;color:#475569; }
+.bt-page-size select { width:auto;padding:4px 8px;font-size:.85rem; }
+
+/* ── SweetAlert overrides ── */
+.swal2-popup { font-family:inherit; }
+.swal2-html-container { text-align:left !important; }
+
+/* ── Add User wizard — AD search results ── */
+.swal-ad-results { margin-top:6px;max-height:180px;overflow-y:auto;
+                   border:1px solid #e5e7eb;border-radius:6px; }
+.swal-ad-results:empty { border:none; }
+.swal-ad-row { padding:8px 12px;cursor:pointer;border-bottom:1px solid #f1f5f9; }
+.swal-ad-row:last-child { border-bottom:none; }
+.swal-ad-row:hover { background:#f8fafc; }
+.swal-ad-row-name { font-weight:600;font-size:.9rem;color:#1e293b; }
+.swal-ad-row-meta { font-size:.78rem;color:#64748b;margin-top:2px; }
+.swal-ad-loading,.swal-ad-empty {
+    padding:10px 12px;color:#94a3b8;font-size:.85rem;text-align:center; }
+.swal-ad-picked {
+    margin-top:8px;padding:10px 12px;background:#f0fdf4;
+    border:1px solid #bbf7d0;border-radius:6px;font-size:.88rem; }
+.swal-role-opt {
+    flex:1;display:flex;align-items:center;gap:6px;padding:8px 12px;
+    border:1px solid #e5e7eb;border-radius:6px;cursor:pointer;font-size:.85rem; }
+.swal-role-opt:hover { background:#f8fafc; }

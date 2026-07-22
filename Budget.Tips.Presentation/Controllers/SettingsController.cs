@@ -20,8 +20,6 @@ public sealed class SettingsController : Controller
     [HttpGet("/Settings")]
     public IActionResult Index() => View();
 
-    // ── Test Mode ─────────────────────────────────────────────────────────────
-
     /// <summary>
     /// Activate (or switch) test mode. When a userId is supplied the server resolves
     /// that user's role + departments from the DB and impersonates them exactly.
@@ -52,7 +50,6 @@ public sealed class SettingsController : Controller
                 _testMode.Set(tRole, mapIds, deptNames, impersonatedUser: u.UserName ?? u.UserId);
                 return LocalRedirectOrHome(returnUrl);
             }
-            // userId given but not found → fall through to manual role
         }
 
         if (Enum.IsDefined(typeof(TestRole), role))
@@ -89,8 +86,6 @@ public sealed class SettingsController : Controller
         return Json(items);
     }
 
-    // ── helpers ───────────────────────────────────────────────────────────────
-
     /// <summary>
     /// Redirect back to <paramref name="url"/> if it's a local path, else to the home page.
     ///
@@ -106,7 +101,6 @@ public sealed class SettingsController : Controller
     {
         if (!string.IsNullOrEmpty(url) && Url.IsLocalUrl(url))
         {
-            // Already tilde-prefixed? leave it alone. Otherwise prepend "~".
             var tildeUrl = url.StartsWith("~") ? url : "~" + url;
             return LocalRedirect(tildeUrl);
         }

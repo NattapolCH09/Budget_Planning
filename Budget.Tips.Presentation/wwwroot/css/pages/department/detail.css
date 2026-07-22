@@ -1,0 +1,98 @@
+.dm-overlay { position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000; }
+.dm-modal   { position:fixed;inset:0;display:flex;align-items:center;
+              justify-content:center;z-index:1001;padding:16px; }
+.dm-modal-box { background:#fff;border-radius:10px;width:100%;max-width:480px;
+                box-shadow:0 8px 32px rgba(0,0,0,.18);overflow:hidden; }
+.dm-modal-head { display:flex;align-items:center;justify-content:space-between;
+                 padding:16px 20px;border-bottom:1px solid #e5e7eb; }
+.dm-modal-title { font-weight:600;font-size:1rem; }
+.dm-modal-close { background:none;border:none;cursor:pointer;color:#6b7280;
+                  padding:4px 6px;border-radius:4px; }
+.dm-modal-close:hover { background:#f3f4f6; }
+.dm-modal-body { padding:20px; }
+.dm-modal-foot { padding:12px 20px;border-top:1px solid #e5e7eb;
+                 display:flex;align-items:center;gap:8px; }
+.dm-field-err { color:#dc2626;font-size:.78rem;margin-top:4px;min-height:1rem; }
+.dm-modal-err { margin-top:12px;padding:10px 14px;background:#fef2f2;
+                border:1px solid #fecaca;border-radius:6px;
+                color:#dc2626;font-size:.85rem; }
+.req { color:#dc2626; }
+/* status badges */
+.badge-active         { background:#dcfce7;color:#16a34a;padding:2px 8px;
+                        border-radius:999px;font-size:.78rem;font-weight:600; }
+.badge-inactive       { background:#f1f5f9;color:#64748b;padding:2px 8px;
+                        border-radius:999px;font-size:.78rem;font-weight:600; }
+.badge-inactive--warn { background:#fee2e2;color:#991b1b; }  /* when group is inactive */
+/* alert banners */
+.dm-alert { display:flex;align-items:center;gap:8px;padding:10px 14px;
+            border-radius:8px;margin-bottom:12px;font-size:.88rem; }
+.dm-alert--ok   { background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d; }
+.dm-alert--err  { background:#fef2f2;border:1px solid #fecaca;color:#dc2626; }
+.dm-alert--warn { background:#fffbeb;border:1px solid #fde68a;color:#92400e; }
+/* Force hidden attribute to win over display:flex on modal elements */
+.dm-modal[hidden], .dm-overlay[hidden] { display: none !important; }
+/* "หลัก" badge next to the primary DEPT_CODE */
+.badge-primary-code {
+    background:#eff6ff;color:#2563eb;padding:1px 7px;
+    border-radius:999px;font-size:.72rem;font-weight:600;
+    margin-left:6px;vertical-align:middle; }
+/* "ตั้งเป็นหลัก" button — blue outline */
+.btn-set-primary {
+    display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+    border:1.5px solid #2563eb;background:transparent;color:#2563eb;
+    border-radius:6px;cursor:pointer;transition:background .15s; }
+.btn-set-primary:hover { background:#eff6ff; }
+/* "ย้ายไปแผนกอื่น" button — grey outline */
+.btn-reassign {
+    display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+    border:1.5px solid #94a3b8;background:transparent;color:#64748b;
+    border-radius:6px;cursor:pointer;transition:background .15s,border-color .15s; }
+.btn-reassign:hover { background:#f1f5f9;border-color:#64748b; }
+/* ── #tblDtlHistory scoped layout ── */
+#tblDtlHistory th,
+#tblDtlHistory td { padding:14px 16px;vertical-align:middle; }
+#tblDtlHistory tbody tr { border-top:1px solid #f1f5f9; }
+#tblDtlHistory tbody tr:first-child { border-top:none; }
+#tblDtlHistory tbody tr:hover { background:#f8fafc; }
+#tblDtlHistory td:first-child {
+    color:#cbd5e1;font-size:.78rem;font-variant-numeric:tabular-nums; }
+#tblDtlHistory td:last-child { text-align:left; }
+/* "แก้ไข" per-DTL button — amber/yellow outline */
+.btn-edit-dtl {
+    display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+    border:1.5px solid #d97706;background:transparent;color:#b45309;
+    border-radius:6px;cursor:pointer;transition:background .15s,border-color .15s; }
+.btn-edit-dtl:hover { background:#fffbeb;border-color:#b45309; }
+/* "ปิดใช้งานรหัส" — red outline */
+.btn-deactivate-dtl {
+    display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+    border:1.5px solid #dc2626;background:transparent;color:#dc2626;
+    border-radius:6px;cursor:pointer;transition:background .15s; }
+.btn-deactivate-dtl:hover:not(:disabled) { background:#fef2f2; }
+.btn-deactivate-dtl:disabled {
+    border-color:#cbd5e1;color:#cbd5e1;cursor:not-allowed;background:transparent; }
+/* "เปิดใช้งานรหัส" — green outline */
+.btn-activate-dtl {
+    display:inline-flex;align-items:center;padding:3px 8px;font-size:.78rem;
+    border:1.5px solid #16a34a;background:transparent;color:#16a34a;
+    border-radius:6px;cursor:pointer;transition:background .15s; }
+.btn-activate-dtl:hover { background:#f0fdf4; }
+/* Equal-width action buttons */
+.btn-set-primary,
+.btn-reassign,
+.btn-edit-dtl,
+.btn-deactivate-dtl,
+.btn-activate-dtl { width:120px;justify-content:center; }
+/* ── Detail page header action buttons ── */
+.btn-deactivate {
+    display:inline-flex;align-items:center;gap:6px;
+    padding:8px 16px;border-radius:8px;font-size:.88rem;font-weight:500;
+    cursor:pointer;border:none;background:#dc2626;color:#fff;
+    transition:background .15s; }
+.btn-deactivate:hover { background:#b91c1c; }
+.btn-activate {
+    display:inline-flex;align-items:center;gap:6px;
+    padding:8px 16px;border-radius:8px;font-size:.88rem;font-weight:500;
+    cursor:pointer;border:none;background:#16a34a;color:#fff;
+    transition:background .15s; }
+.btn-activate:hover { background:#15803d; }

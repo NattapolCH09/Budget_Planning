@@ -2,8 +2,11 @@
 
 public sealed class TIPUser
 {
-    public string EmployeeId { get; init; } = string.Empty;   // SamAccountName
+    /// <summary>SamAccountName.</summary>
+    public string EmployeeId { get; init; } = string.Empty;
     public string EmployeeName { get; init; } = "N/A";
-    public string Position { get; init; } = "NoPermit";       // Admin/User/IT/MKT/...
-    public string Department { get; init; } = "N/A";          // จาก DN
+    /// <summary>Admin/User/IT/MKT/...</summary>
+    public string Position { get; init; } = "NoPermit";
+    /// <summary>จาก DN</summary>
+    public string Department { get; init; } = "N/A";
 }

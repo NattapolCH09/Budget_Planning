@@ -22,6 +22,10 @@ public sealed class OracleUserPermissionService : IUserPermissionService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Never lets a permission lookup crash the request — any exception is logged and
+    /// swallowed here, returning null (least privilege).
+    /// </summary>
     public async Task<UserPermission?> GetPermissionAsync(
         string adUserName, CancellationToken ct = default)
     {
@@ -36,8 +40,6 @@ public sealed class OracleUserPermissionService : IUserPermissionService
         {
             var user = await _repo.GetByIdAsync(normalized, ct);
 
-            // TEMPORARY diagnostic (investigation: per-user no-access despite active DB row) —
-            // remove once root cause is confirmed.
             _logger.LogInformation(
                 "AuthTrace(GetPermissionAsync): raw='{Raw}' normalized='{Norm}' found={Found} active={Active}",
                 adUserName, normalized, user is not null, user?.IsActive);

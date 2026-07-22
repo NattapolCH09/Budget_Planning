@@ -18,7 +18,7 @@ public static class AssetCategory
         ("10606001", "เครื่องคอมพิวเตอร์"),
         ("10607001", "ส่วนปรับปรุงตามสัญญาเช่า"),
         ("10608001", "ระบบสัญญาณเครือข่ายและไฟฟ้า"),
-        ("10701001", "โปรแกรมคอมพิวเตอร์"),   // verified against ACCOUNT master
+        ("10701001", "โปรแกรมคอมพิวเตอร์"),
     };
 
     public static bool IsValid(string code) =>

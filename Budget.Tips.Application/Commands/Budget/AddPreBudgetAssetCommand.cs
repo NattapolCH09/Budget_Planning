@@ -5,10 +5,11 @@ using MediatR;
 
 namespace Budget.Tips.Application.Commands.Budget;
 
-// Note: DepartmentCode is intentionally NOT on this command. The repository
-// resolves it from BUDGET_REQUEST.DEPARTMENT_CODE so the staging row always
-// matches the parent request's department — no chance of the client posting
-// a stale or mismatched value.
+/// <summary>
+/// Intentionally has no <c>DepartmentCode</c> — the repository resolves it from
+/// <c>BUDGET_REQUEST.DEPARTMENT_CODE</c> so the staging row always matches the parent
+/// request's department, with no chance of the client posting a stale or mismatched value.
+/// </summary>
 public sealed record AddPreBudgetAssetCommand(
     long      BudgetRequestId,
     string    AssetName,
@@ -25,19 +26,21 @@ public sealed class AddPreBudgetAssetHandler : IRequestHandler<AddPreBudgetAsset
 
     public AddPreBudgetAssetHandler(IPreBudgetRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Derives the four StartDate-dependent fields here (not in the client, not in the
+    /// repository): PeriodYear/PeriodMonth feed the UNION query in the main grid, and EndDate
+    /// is the contract horizon. DepartmentCode is left empty — the repository overrides it
+    /// from BUDGET_REQUEST.
+    /// </summary>
     public async Task<long> Handle(AddPreBudgetAssetCommand cmd, CancellationToken ct)
     {
         PreBudgetValidator.Validate(cmd.AssetName, cmd.AccountCode,
             cmd.StartDate, cmd.DurationYears, cmd.Amount);
 
-        // Auto-derive the four StartDate-dependent fields here (not in the
-        // client, not in the repo). PeriodYear/PeriodMonth feed the UNION
-        // query in the main grid; EndDate is the contract horizon.
-        // DepartmentCode left empty — repository overrides it from BUDGET_REQUEST.
         var entry = new PreBudgetEntry
         {
             BudgetRequestId = cmd.BudgetRequestId,
-            DepartmentCode  = "",   // resolved server-side
+            DepartmentCode  = "",
             AssetName       = cmd.AssetName.Trim(),
             AccountCode     = cmd.AccountCode,
             StartDate       = cmd.StartDate.Date,

@@ -69,7 +69,7 @@ public sealed class CookieTestModeService : ITestModeService
         _switcherEnabled = cfg.GetValue<bool>("TestMode:Enabled");
     }
 
-    // ── ITestModeService ─────────────────────────────────────────────────────
+    #region ITestModeService
 
     /// <summary>
     /// Returns the cached state populated by <see cref="TestModeInitMiddleware"/>.
@@ -93,10 +93,12 @@ public sealed class CookieTestModeService : ITestModeService
         WriteCookie(state);
     }
 
+    /// <summary>
+    /// Production: cookie is irrelevant — we still recompute from DB next request.
+    /// Dev/Staging: deleting the cookie restores the "no override" UX.
+    /// </summary>
     public void Clear()
     {
-        // Production: cookie is irrelevant — we still recompute from DB next request.
-        // Dev/Staging: deleting the cookie restores the "no override" UX.
         _cached = null;
         _accessor.HttpContext?.Response.Cookies.Delete(CookieName);
     }
@@ -105,11 +107,16 @@ public sealed class CookieTestModeService : ITestModeService
     public bool CanSeeBudget     => true;
     public bool CanSeeReports    => !Current.IsActive || Current.Role is TestRole.Admin or TestRole.Reviewer;
     public bool CanSeeSettings   => !Current.IsActive || Current.Role is TestRole.Admin or TestRole.Reviewer;
-    // Admin only. When test mode is OFF (Dev no-cookie) the Inactive() default sets
-    // Role=Admin so devs still see the link locally.
+
+    /// <summary>
+    /// Admin only. When test mode is OFF (Dev no-cookie) the Inactive() default sets
+    /// Role=Admin so devs still see the link locally.
+    /// </summary>
     public bool CanSeeMonitoring => Current.Role == TestRole.Admin;
 
-    // ── Async resolution (called by middleware once per request) ─────────────
+    #endregion
+
+    #region Async resolution (called by middleware once per request)
 
     /// <summary>
     /// Resolve and cache the test-mode state for this request. Idempotent —
@@ -121,16 +128,14 @@ public sealed class CookieTestModeService : ITestModeService
 
         if (_env.IsProduction())
         {
-            // DB is the source of truth. Cookie is ignored entirely.
             _cached = await TryResolveFromDbAsync(ct)
-                      ?? LeastPrivilege();   // no DB row → least privilege
+                      ?? LeastPrivilege();
             _logger.LogDebug(
                 "EnsureResolvedAsync (Production): role={Role} mapId={MapId}",
                 _cached.Role, _cached.DepartmentMapId);
             return;
         }
 
-        // Dev / Staging — honor the test-mode cookie ONLY when the switcher is enabled.
         if (_switcherEnabled)
         {
             var cookieState = ReadFromCookie();
@@ -148,8 +153,16 @@ public sealed class CookieTestModeService : ITestModeService
         _cached = await TryResolveFromDbAsync(ct) ?? LeastPrivilege();
     }
 
-    // ── Private helpers ──────────────────────────────────────────────────────
+    #endregion
 
+    #region Private helpers
+
+    /// <summary>
+    /// Defensive: never lets a permission lookup crash the request — returns null on any
+    /// failure. Reviewer/Admin have empty AllowedMapIds (no restriction by convention), so
+    /// DepartmentMapIds resolves to null (unrestricted); Drafters are restricted to exactly
+    /// their ROLEDEPT-assigned MAP_IDs (possibly empty — no department assigned).
+    /// </summary>
     private async Task<TestModeState?> TryResolveFromDbAsync(CancellationToken ct)
     {
         try
@@ -157,9 +170,8 @@ public sealed class CookieTestModeService : ITestModeService
             var tipUser = await _currentUser.GetCurrentAsync(ct);
             var userName = tipUser?.EmployeeId;
 
-            // TEMPORARY diagnostic (investigation: per-user no-access despite active DB row) —
-            // remove once root cause is confirmed. Fires unconditionally (before the null/empty
-            // check below) so a failed/empty AD resolution is visible even though it short-circuits.
+            // Fires unconditionally (before the null/empty check below) so a failed/empty
+            // AD resolution is visible even though it short-circuits.
             _logger.LogInformation(
                 "AuthTrace(TryResolveFromDbAsync): tipUser={HasTipUser} EmployeeId='{EmployeeId}'",
                 tipUser is not null, userName ?? "(null)");
@@ -184,9 +196,6 @@ public sealed class CookieTestModeService : ITestModeService
                 AppRole.Reviewer => TestRole.Reviewer,
                 _                => TestRole.Drafter,
             };
-            // Reviewer/Admin have empty AllowedMapIds (no restriction by convention) →
-            // DepartmentMapIds = null (unrestricted). Drafters are restricted to exactly
-            // their ROLEDEPT-assigned MAP_IDs (possibly empty — no department assigned).
             IReadOnlyList<long>? mapIds = testRole == TestRole.Drafter ? perm.AllowedMapIds : null;
             var firstMapId = mapIds is { Count: > 0 } ? mapIds[0] : (long?)null;
 
@@ -199,7 +208,6 @@ public sealed class CookieTestModeService : ITestModeService
         }
         catch (Exception ex)
         {
-            // Defensive: never let a permission lookup crash the request.
             _logger.LogWarning(ex,
                 "TryResolveFromDbAsync: lookup failed — returning null (least privilege)");
             return null;
@@ -278,9 +286,17 @@ public sealed class CookieTestModeService : ITestModeService
     private sealed class CookieDto
     {
         public int     Role     { get; set; }
-        public long?   DeptId   { get; set; }   // compat: first/only dept (old cookies)
-        public long[]? DeptIds  { get; set; }   // multi-dept (new; wins over DeptId when present)
+
+        /// <summary>Compat: first/only dept (old cookies).</summary>
+        public long?   DeptId   { get; set; }
+
+        /// <summary>Multi-dept (new); wins over DeptId when present.</summary>
+        public long[]? DeptIds  { get; set; }
         public string? DeptName { get; set; }
-        public string? User     { get; set; }   // impersonated user label (null = generic role)
+
+        /// <summary>Impersonated user label; null means generic role.</summary>
+        public string? User     { get; set; }
     }
+
+    #endregion
 }

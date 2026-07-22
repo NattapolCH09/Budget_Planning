@@ -1,13 +1,3 @@
-// Calls PKG_BUDGET_SMARTREP_MANAGE.GET_BUDGET_DETAIL_WEBAPP which returns three RefCursors:
-//   p_main_result  → account × month grid (up to 109 accounts × 12 months = 1 308 rows)
-//   p_brain_result → CONTRACTDETAIL rows for account 60207001 (IT contracts / สมองกล)
-//   p_asset_result → ASSETDETAIL rows for the 6 fixed-asset account codes
-//
-// Column names below reflect the expected output of the stored procedure.
-// ⚠ If the proc uses aliases different from the table column names, adjust the
-//   reader["COL_NAME"] strings here — compile-time safety is not possible for
-//   DataReader column name look-ups, so a quick smoke test is essential after
-//   wiring to a live Oracle instance.
 using System.Data;
 using System.Diagnostics;
 using Budget.Tips.Application.Abstractions;
@@ -19,17 +9,31 @@ using Oracle.ManagedDataAccess.Types;
 
 namespace Budget.Tips.Infrastructure.Persistence.Repositories.Budget;
 
+/// <summary>
+/// Calls PKG_BUDGET_SMARTREP_MANAGE.GET_BUDGET_DETAIL_WEBAPP, which returns three RefCursors:
+/// p_main_result (account × month grid, up to 109 accounts × 12 months = 1,308 rows),
+/// p_brain_result (CONTRACTDETAIL rows for account 60207001, IT contracts / สมองกล), and
+/// p_asset_result (ASSETDETAIL rows for the 6 fixed-asset account codes).
+/// </summary>
+/// <remarks>
+/// Column names in the row mappers below reflect the expected output of the stored procedure.
+/// If the proc uses aliases different from the table column names, adjust the reader["COL_NAME"]
+/// strings here — compile-time safety is not possible for DataReader column name look-ups, so a
+/// quick smoke test is essential after wiring to a live Oracle instance.
+/// </remarks>
 public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
 {
     private const int CommandTimeout = 120;
     private const string ProcName    = "PKG_BUDGET_SMARTREP_MANAGE.GET_BUDGET_DETAIL_WEBAPP";
 
     private readonly string                                _connectionString;
-    // Fixed baseline FILE_IDs (config-driven, no recompile needed; empty/missing = no filter,
-    // the proc's old behavior) — split per the proc's two filter params:
-    //   p_file_ids_main   → filters BUDGETDETAIL + CONTRACTDETAIL
-    //   p_file_ids_actual → filters ACTUALDETAIL
-    // ASSETDETAIL and FORECASTDETAIL are intentionally not filtered by either.
+
+    /// <summary>
+    /// Fixed baseline FILE_IDs (config-driven, no recompile needed; empty/missing = no filter,
+    /// the proc's old behavior) — split per the proc's two filter params: p_file_ids_main filters
+    /// BUDGETDETAIL + CONTRACTDETAIL; p_file_ids_actual filters ACTUALDETAIL. ASSETDETAIL and
+    /// FORECASTDETAIL are intentionally not filtered by either.
+    /// </summary>
     private readonly string?                               _baselineFileIdMain;
     private readonly string?                               _baselineFileIdActual;
     private readonly ILogger<OracleBudgetWizardRepository> _logger;
@@ -80,8 +84,19 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         }, ct);
     }
 
-    // ── Oracle call ─────────────────────────────────────────────────────────────
+    #region Oracle call
 
+    /// <summary>
+    /// Calls the stored proc and reads all three RefCursors before returning.
+    /// </summary>
+    /// <remarks>
+    /// BindByName=true binds parameters by name (p_map_id, p_project_code, ...) matching the
+    /// procedure declaration — safer than positional binding when there are 7 parameters, since
+    /// insertion order of cmd.Parameters does not have to match the declaration order.
+    /// <para/>
+    /// The three RefCursor OUT parameters are held in local variables so their .Value can be
+    /// read after ExecuteNonQuery.
+    /// </remarks>
     private (DataTable main, DataTable brain, DataTable asset)
         CallTripleRefCursor(long mapId, string projectCode, int periodYear)
     {
@@ -90,27 +105,17 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         {
             CommandType    = CommandType.StoredProcedure,
             CommandTimeout = CommandTimeout,
-            // BindByName=true binds parameters by name (p_map_id, p_project_code, ...)
-            // matching the procedure declaration. Safer than positional binding
-            // when there are 7 parameters; insertion order of cmd.Parameters does
-            // not have to match the declaration order.
             BindByName     = true,
         };
 
-        // ── IN params ──────────────────────────────────────────────────────────
         cmd.Parameters.Add(new OracleParameter("p_map_id",       OracleDbType.Int64)    { Value = mapId });
         cmd.Parameters.Add(new OracleParameter("p_project_code", OracleDbType.Varchar2) { Value = projectCode });
         cmd.Parameters.Add(new OracleParameter("p_period_year",  OracleDbType.Int32)    { Value = periodYear });
-        // Fixed baseline FILE_IDs — two separate filters (NULL/empty = no filter, the proc's old
-        // behavior), matching the proc's per-table split: p_file_ids_main scopes BUDGETDETAIL +
-        // CONTRACTDETAIL, p_file_ids_actual scopes ACTUALDETAIL. ASSETDETAIL and FORECASTDETAIL
-        // are intentionally not filtered by either (DBA-applied).
         cmd.Parameters.Add(new OracleParameter("p_file_ids_main", OracleDbType.Varchar2)
             { Value = string.IsNullOrWhiteSpace(_baselineFileIdMain) ? (object)DBNull.Value : _baselineFileIdMain });
         cmd.Parameters.Add(new OracleParameter("p_file_ids_actual", OracleDbType.Varchar2)
             { Value = string.IsNullOrWhiteSpace(_baselineFileIdActual) ? (object)DBNull.Value : _baselineFileIdActual });
 
-        // ── OUT params (RefCursor) — hold references so we can read .Value after ExecuteNonQuery ──
         var mainParam  = new OracleParameter("p_main_result",  OracleDbType.RefCursor) { Direction = ParameterDirection.Output };
         var brainParam = new OracleParameter("p_brain_result", OracleDbType.RefCursor) { Direction = ParameterDirection.Output };
         var assetParam = new OracleParameter("p_asset_result", OracleDbType.RefCursor) { Direction = ParameterDirection.Output };
@@ -154,7 +159,9 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         }
     }
 
-    // ── Row mappers ─────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Row mappers
 
     private static IReadOnlyList<BudgetWizardMainRow> MapMain(DataTable dt)
     {
@@ -178,8 +185,7 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         return list;
     }
 
-    // ── Nullable intermediate record for cross-year fallback ───────────────────
-
+    /// <summary>Nullable intermediate record used for cross-year fallback resolution.</summary>
     private sealed record MainRowRaw(
         string   GroupType, string AccountCode, string AccountName,
         string?  MisRepAlsCode, int AccountIndex, int PeriodMonth,
@@ -294,7 +300,9 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         return list;
     }
 
-    // ── Additional metadata queries ─────────────────────────────────────────────
+    #endregion
+
+    #region Additional metadata queries
 
     public async Task<string> GetCurrentDeptCodeAsync(long mapId, CancellationToken ct)
     {
@@ -399,7 +407,9 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
         }, ct);
     }
 
-    // ── Null-safe column readers ────────────────────────────────────────────────
+    #endregion
+
+    #region Null-safe column readers
 
     private static string S(DataRow r, string col)
         => r.IsNull(col) ? string.Empty : r[col].ToString()!;
@@ -419,9 +429,11 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
     private static DateTime? DtNullable(DataRow r, string col)
         => r.IsNull(col) ? null : Convert.ToDateTime(r[col]);
 
-    // CONTRACT_START_DATE / CONTRACT_END_DATE now arrive as 'yyyy-MM-dd' strings (TO_CHAR'd by
-    // the proc) rather than raw DATE — a raw NULL DATE in a REF CURSOR throws ORA-50048 on
-    // GetDataReader. Parses that fixed format; anything unparseable falls back to null.
+    /// <summary>
+    /// CONTRACT_START_DATE / CONTRACT_END_DATE arrive as 'yyyy-MM-dd' strings (TO_CHAR'd by the
+    /// proc) rather than raw DATE — a raw NULL DATE in a REF CURSOR throws ORA-50048 on
+    /// GetDataReader. Parses that fixed format; anything unparseable falls back to null.
+    /// </summary>
     private static DateTime? ParseYmd(DataRow r, string col)
     {
         if (r.IsNull(col)) return null;
@@ -429,4 +441,6 @@ public sealed class OracleBudgetWizardRepository : IBudgetWizardRepository
             System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var d) ? d : (DateTime?)null;
     }
+
+    #endregion
 }

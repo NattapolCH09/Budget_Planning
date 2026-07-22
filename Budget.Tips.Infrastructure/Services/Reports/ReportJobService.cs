@@ -6,7 +6,9 @@ namespace Budget.Tips.Infrastructure.Services.Reports;
 
 public sealed class ReportJobService : IReportJobService
 {
-    // Temp directory for generated files. Make configurable via IConfiguration if needed.
+    /// <summary>
+    /// Temp directory for generated files. Make configurable via IConfiguration if needed.
+    /// </summary>
     private static readonly string OutputDir =
         Path.Combine(Path.GetTempPath(), "BudgetTips_Reports");
 
@@ -14,8 +16,10 @@ public sealed class ReportJobService : IReportJobService
     private readonly IServiceScopeFactory    _scopeFactory;
     private readonly ILogger<ReportJobService> _logger;
 
-    // IServiceScopeFactory is used so Scoped repositories can be resolved safely
-    // inside the background Task without capturing the HTTP request scope.
+    /// <summary>
+    /// IServiceScopeFactory is used so Scoped repositories can be resolved safely inside the
+    /// background Task without capturing the HTTP request scope.
+    /// </summary>
     public ReportJobService(
         IReportProgressReporter   reporter,
         IServiceScopeFactory      scopeFactory,
@@ -27,12 +31,16 @@ public sealed class ReportJobService : IReportJobService
         Directory.CreateDirectory(OutputDir);   // create once; idempotent
     }
 
+    /// <summary>
+    /// Fire-and-forget: the background Task owns its own DI scope. The catch block below is a
+    /// safety net for anything that slips through (e.g. unknown report type) — the repository
+    /// already calls Fail() for expected errors.
+    /// </summary>
     public string StartJob(string reportType, DateOnly start, DateOnly end)
     {
         var jobId = _reporter.CreateJob(reportType);
         _reporter.Update(jobId, 5, "Validate", "กำลังตรวจสอบข้อมูล...");
 
-        // Fire-and-forget: the background Task owns its own DI scope.
         _ = Task.Run(async () =>
         {
             using var scope = _scopeFactory.CreateScope();
@@ -44,8 +52,6 @@ public sealed class ReportJobService : IReportJobService
             {
                 _logger.LogError(ex, "Background job {JobId} failed unexpectedly", jobId);
 
-                // The repository already calls Fail() for expected errors.
-                // This catch handles anything that slipped through (e.g. unknown report type).
                 var status = _reporter.GetStatus(jobId);
                 if (status is { IsFailed: false, IsCompleted: false })
                     _reporter.Fail(jobId, "เกิดข้อผิดพลาดที่ไม่คาดคิด กรุณาลองใหม่อีกครั้ง");

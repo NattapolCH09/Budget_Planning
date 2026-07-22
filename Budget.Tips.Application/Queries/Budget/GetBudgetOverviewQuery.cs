@@ -28,6 +28,8 @@ public sealed record GetBudgetOverviewQuery(
 public sealed class GetBudgetOverviewHandler
     : IRequestHandler<GetBudgetOverviewQuery, BudgetOverviewResultVm>
 {
+    #region Fields & construction
+
     public const  string WaitingStatus = "Waiting";
     private const string WaitingGroup  = "WAITING";
 
@@ -45,24 +47,25 @@ public sealed class GetBudgetOverviewHandler
         _departments = departments;
     }
 
+    #endregion
+
+    #region Handle
+
     public async Task<BudgetOverviewResultVm> Handle(GetBudgetOverviewQuery q, CancellationToken ct)
     {
-        // Drafter with no department → sees nothing.
         if (q.ScopeMapIds is { Count: 0 })
             return new BudgetOverviewResultVm { Page = q.Page, PageSize = q.PageSize };
 
         var fy    = q.FiscalYear;
-        var scope = q.ScopeMapIds;   // null = all departments
+        var scope = q.ScopeMapIds;
 
-        // Department-name lookup (fallback to MapId text on miss).
         var depts    = await _departments.GetAllActiveAsync(ct);
         var deptName = depts.ToDictionary(d => d.MapId, d => d.DepartmentName);
         string NameOf(long mapId) => deptName.TryGetValue(mapId, out var n) ? n : mapId.ToString();
 
-        // 1. Project universe (projects + BAU markers) for all years ≤ fy.
         var universe = await _projects.GetProjectsUpToYearAsync(scope, fy, ct);
 
-        // 2. Existing (non-Cancelled) requests for the selected fy.
+        // Existing (non-Cancelled) requests for the selected fy.
         var requests = await _requests.GetForOverviewAsync(scope, fy, ct);
 
         // Merge key. A BAU header has a null ProjectCode in Oracle, so BAU keys ignore the code.
@@ -80,7 +83,6 @@ public sealed class GetBudgetOverviewHandler
         var consumed = new HashSet<string>();
         var rows     = new List<BudgetOverviewRowVm>();
 
-        // 3a. Project rows from the universe.
         foreach (var p in universe.Where(p => NormalizeType(p.BudgetType) == "Project"))
         {
             var key = Key(p.MapId, "Project", p.ProjectCode);
@@ -89,7 +91,6 @@ public sealed class GetBudgetOverviewHandler
             rows.Add(BuildRow(p.MapId, NameOf(p.MapId), fy, "Project", p.ProjectCode, p.ProjectName, req));
         }
 
-        // 3b. BAU rows — one per department that has BAU activity ≤ fy.
         foreach (var mapId in universe
                      .Where(p => NormalizeType(p.BudgetType) == "BAU")
                      .Select(p => p.MapId)
@@ -101,8 +102,8 @@ public sealed class GetBudgetOverviewHandler
             rows.Add(BuildRow(mapId, NameOf(mapId), fy, "BAU", null, null, req));
         }
 
-        // 3c. Requests with no matching universe entry (project absent from the view, or a BAU
-        //     dept with no activity row) — never drop an existing request.
+        // Requests with no matching universe entry (project absent from the view, or a BAU
+        // dept with no activity row) — never drop an existing request.
         foreach (var (key, r) in reqByKey)
         {
             if (!consumed.Add(key)) continue;
@@ -114,9 +115,9 @@ public sealed class GetBudgetOverviewHandler
                 r));
         }
 
-        // 3d. Scope to the configured baseline FILE_IDs (BudgetBaseline:FileIds), if any — only
-        //     BAU + projects that actually have BUDGETDETAIL rows for those files survive. A
-        //     null result means the config is empty, i.e. no scoping (pre-baseline behavior).
+        // Scope to the configured baseline FILE_IDs (BudgetBaseline:FileIds), if any — only
+        // BAU + projects that actually have BUDGETDETAIL rows for those files survive. A
+        // null result means the config is empty, i.e. no scoping (pre-baseline behavior).
         var fileKeys = await _projects.GetFileScopedProjectKeysAsync(scope, ct);
         if (fileKeys is not null)
         {
@@ -128,8 +129,8 @@ public sealed class GetBudgetOverviewHandler
             }).ToList();
         }
 
-        // 4. Type + keyword filters — also the basis for the KPI cards (counted BEFORE the
-        //    status filter so the cards stay populated and remain clickable).
+        // Type + keyword filters — also the basis for the KPI cards (counted BEFORE the
+        // status filter so the cards stay populated and remain clickable).
         IEnumerable<BudgetOverviewRowVm> baseSet = rows;
 
         if (!string.IsNullOrWhiteSpace(q.Type))
@@ -147,7 +148,6 @@ public sealed class GetBudgetOverviewHandler
         var baseList = baseSet.ToList();
         var summary  = BuildSummary(baseList);
 
-        // 5. Status filter for the table rows.
         IEnumerable<BudgetOverviewRowVm> filtered = baseList;
         if (!string.IsNullOrWhiteSpace(q.StatusGroup))
         {
@@ -164,11 +164,6 @@ public sealed class GetBudgetOverviewHandler
                     string.Equals(GroupOf(x.Status), q.StatusGroup, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 6. Sort: Status group → BAU first → trailing-digits of ProjectCode → dept tiebreaker.
-        //    Status order (per spec): Waiting → Editing → Draft → To Account → Approved → Rejected.
-        //    ProjectCode "CEO27001" / "NA21001" sort by the trailing number (21001 < 27001),
-        //    not by lex (CEO < NA would put CEO first). Codes without trailing digits and BAU
-        //    rows (ProjectCode = null) fall to the end of their tier and tiebreak on dept name.
         var ordered = filtered
             .OrderBy(x => StatusRank(x))
             .ThenBy(x => x.Type == "BAU" ? 0 : 1)
@@ -177,7 +172,7 @@ public sealed class GetBudgetOverviewHandler
             .ThenBy(x => x.ProjectCode ?? "", StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        // 7. Page (in-memory — the merged set is bounded by the dept scope).
+        // Page (in-memory — the merged set is bounded by the dept scope).
         var total    = ordered.Count;
         var page     = q.Page     < 1 ? 1  : q.Page;
         var pageSize = q.PageSize < 1 ? 20 : q.PageSize;
@@ -192,6 +187,10 @@ public sealed class GetBudgetOverviewHandler
             Summary  = summary,
         };
     }
+
+    #endregion
+
+    #region Row & summary builders
 
     private static BudgetOverviewSummary BuildSummary(IReadOnlyList<BudgetOverviewRowVm> rows)
     {
@@ -256,6 +255,10 @@ public sealed class GetBudgetOverviewHandler
         };
     }
 
+    #endregion
+
+    #region Sorting & status helpers
+
     /// <summary>Map a raw Oracle status string to its overview group key (DRAFT / IN_REVIEW / …).</summary>
     private static string? GroupOf(string rawStatus) =>
         BudgetStatusGroup.GroupFor(BudgetRequestStatusOracle.FromDbString(rawStatus));
@@ -297,4 +300,6 @@ public sealed class GetBudgetOverviewHandler
         var digits = projectCode[(i + 1)..];
         return int.TryParse(digits, out var n) ? n : int.MaxValue;
     }
+
+    #endregion
 }

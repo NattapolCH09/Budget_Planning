@@ -14,11 +14,13 @@ namespace Budget.Tips.Infrastructure.Persistence.Repositories.Report;
 /// </summary>
 public abstract class ConsolReportRepositoryBase
 {
-    // 30-minute ceiling for long-running consol report stored procs.
-    // Other repos in the codebase still use ~60–120s for OLTP queries —
-    // this constant is scoped to Consol report calls only. Bump higher only
-    // after coordinating with the DBA (Oracle SP may have its own internal
-    // timeout that fires first regardless of this value).
+    /// <summary>
+    /// 30-minute ceiling for long-running consol report stored procs.
+    /// Other repos in the codebase still use ~60–120s for OLTP queries —
+    /// this constant is scoped to Consol report calls only. Bump higher only
+    /// after coordinating with the DBA (Oracle SP may have its own internal
+    /// timeout that fires first regardless of this value).
+    /// </summary>
     protected const int    DefaultCommandTimeout = 1800;
     protected const string NoDataMessage         = "ไม่พบข้อมูลในช่วงวันที่ที่เลือก";
     protected const string GenericDbError        = "เกิดข้อผิดพลาดในการดึงข้อมูล กรุณาลองใหม่อีกครั้ง";
@@ -37,7 +39,7 @@ public abstract class ConsolReportRepositoryBase
         _appLogger = appLogger;
     }
 
-    // ── Oracle helpers ─────────────────────────────────────────────────────────
+    #region Oracle helpers
 
     protected DataTable CallRefCursor(string procedureName, Dictionary<string, object?> parameters)
     {
@@ -90,7 +92,9 @@ public abstract class ConsolReportRepositoryBase
         _        => OracleDbType.Varchar2
     };
 
-    // ── Guard ──────────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Guard
 
     protected static void GuardHasRows(DataTable actual, DataTable budget)
     {
@@ -98,7 +102,9 @@ public abstract class ConsolReportRepositoryBase
             throw new ApplicationException(NoDataMessage);
     }
 
-    // ── File save (used by RunJobAsync in each subclass) ───────────────────────
+    #endregion
+
+    #region File save (used by RunJobAsync in each subclass)
 
     protected static void SaveJobFile(
         string                  outputDir,
@@ -111,7 +117,9 @@ public abstract class ConsolReportRepositoryBase
         reporter.Complete(jobId, filePath);
     }
 
-    // ── Job error-handling wrapper ─────────────────────────────────────────────
+    #endregion
+
+    #region Job error-handling wrapper
 
     protected async Task RunWithJobHandling(
         string                  jobId,
@@ -140,4 +148,6 @@ public abstract class ConsolReportRepositoryBase
             throw;
         }
     }
+
+    #endregion
 }

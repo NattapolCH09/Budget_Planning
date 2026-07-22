@@ -20,4 +20,19 @@ public sealed class MailNotifierOptions
     /// effectively the drafter map) on SUBMIT/SUBMIT_REVISED/REQ_REVISE. Default on.
     /// </summary>
     public bool CcDepartmentUsers { get; set; } = true;
+
+    /// <summary>
+    /// Auto-CC every active Admin (USER.ROLE = 'Admin') on EVERY workflow mail event.
+    /// Default OFF (user decision 2026-07-22: admins receive mail only in local testing,
+    /// via Mail:AdminsOnly in appsettings.Development.json — never on UAT/prod).
+    /// </summary>
+    public bool CcAdmins { get; set; } = false;
+
+    /// <summary>
+    /// Local-test redirect: when true, EVERY workflow mail is sent ONLY to active Admins —
+    /// resolved reviewers/drafters/dept users/MAIL_RECIPIENT rows are logged but never
+    /// contacted. Intended for appsettings.Development.json on dev machines; must stay
+    /// false (default) on UAT/production.
+    /// </summary>
+    public bool AdminsOnly { get; set; } = false;
 }

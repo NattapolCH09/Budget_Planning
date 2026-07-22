@@ -1,4 +1,5 @@
 using Budget.Tips.Application.Abstractions;
+using Budget.Tips.Application.ViewModels.Budget;
 using MediatR;
 
 namespace Budget.Tips.Application.Queries.Budget;
@@ -9,22 +10,6 @@ public sealed record GetRollForwardForecastQuery(
     int    FiscalYear)
     : IRequest<RollForwardForecastVm>;
 
-// ── View model returned to the controller ────────────────────────────────
-public sealed class RollForwardForecastVm
-{
-    public List<RollForwardItemVm> Items { get; init; } = new();
-}
-
-public sealed class RollForwardItemVm
-{
-    public string  AccountCode { get; init; } = "";
-    public int     Month       { get; init; }   // 1-12
-    public decimal Y1          { get; init; }   // from FT=2
-    public decimal Y2          { get; init; }   // from FT=3
-    // Y3 always 0 — no roll-forward source
-}
-
-// ── Handler ───────────────────────────────────────────────────────────────
 public sealed class GetRollForwardForecastQueryHandler
     : IRequestHandler<GetRollForwardForecastQuery, RollForwardForecastVm>
 {

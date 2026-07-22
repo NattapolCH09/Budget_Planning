@@ -1,7 +1,8 @@
-// Mail Settings — Phase 2 admin editor (templates + per-department recipients).
-// Conventions mirrored from Views/Users/Index.cshtml: esc/getToken/postForm/showSuccess/showError,
-// window.apiUrl(...) prefixing, FormData + __RequestVerificationToken, SweetAlert2 dialogs.
-
+/**
+ * Mail Settings admin editor (templates + per-department recipients).
+ * Conventions mirrored from Views/Users/Index.cshtml: esc/getToken/postForm/showSuccess/showError,
+ * window.apiUrl(...) prefixing, FormData + __RequestVerificationToken, SweetAlert2 dialogs.
+ */
 (function () {
     'use strict';
 
@@ -66,7 +67,7 @@
 
     async function loadDeptOptions() {
         try {
-            const res = await fetch(window.apiUrl('Settings/GetActiveDepartments'), {
+            const res = await fetch(btApi.departments.activeList(), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
             deptOptions = res.ok ? await res.json() : [];
@@ -98,7 +99,7 @@
 
         btn.disabled = true;
         try {
-            await postForm(window.apiUrl('Settings/Mail/Template/Update'), {
+            await postForm(btApi.mail.templateUpdate(), {
                 eventCode: code, subject, body, isHtml, isActive,
             });
             await showSuccess(`บันทึกข้อความ "${eventLabel(code)}" แล้ว`);
@@ -166,7 +167,7 @@
 
     async function toggleRecipientActive(r) {
         try {
-            await postForm(window.apiUrl('Settings/Mail/Recipient/SetActive'), {
+            await postForm(btApi.mail.recipientSetActive(), {
                 recipientId: r.recipientId, isActive: !r.isActive,
             });
             await loadMailData();
@@ -189,7 +190,7 @@
         if (!result.isConfirmed) return;
 
         try {
-            await postForm(window.apiUrl('Settings/Mail/Recipient/Delete'), { recipientId: r.recipientId });
+            await postForm(btApi.mail.recipientDelete(), { recipientId: r.recipientId });
             await loadMailData();
         } catch (e) {
             showError(e.message);
@@ -273,7 +274,7 @@
 
         if (!result.value) return;
         try {
-            await postForm(window.apiUrl('Settings/Mail/Recipient/Add'), result.value);
+            await postForm(btApi.mail.recipientAdd(), result.value);
             await showSuccess(`เพิ่มผู้รับ "${result.value.email}" เรียบร้อยแล้ว`);
             await loadMailData();
         } catch (e) {
@@ -282,9 +283,11 @@
     }
 
     // ── D) Recipient preview ────────────────────────────────────────────────
-    // Reuses the deptOptions cache loadDeptOptions() already populates (same GetActiveDepartments
-    // endpoint), and calls PreviewRecipientsAsync's live-send-identical resolution — never a
-    // client-side re-implementation.
+    /**
+     * Reuses the deptOptions cache loadDeptOptions() already populates (same
+     * GetActiveDepartments endpoint), and calls PreviewRecipientsAsync's
+     * live-send-identical resolution — never a client-side re-implementation.
+     */
     function populatePreviewDeptSelect() {
         const sel = document.getElementById('mailPreviewDept');
         if (!sel) return;
@@ -311,7 +314,7 @@
 
         try {
             const res = await fetch(
-                window.apiUrl('Settings/Mail/PreviewRecipients?mapId=' + encodeURIComponent(mapId)),
+                btApi.mail.previewRecipients() + '?mapId=' + encodeURIComponent(mapId),
                 { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             if (!res.ok) throw new Error('โหลดข้อมูลไม่สำเร็จ');
             const preview = await res.json();
@@ -354,7 +357,7 @@
     // ── Load + wire up ──────────────────────────────────────────────────────
     async function loadMailData() {
         try {
-            const res = await fetch(window.apiUrl('Settings/Mail/Data'), {
+            const res = await fetch(btApi.mail.data(), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
             if (!res.ok) throw new Error('โหลดข้อมูลไม่สำเร็จ');

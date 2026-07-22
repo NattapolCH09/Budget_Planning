@@ -16,7 +16,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
 
     public ConsolExcelGenerator(ILogger<ConsolExcelGenerator> logger) => _logger = logger;
 
-    // Named record used by BAU Asset Summary helpers so we avoid IGrouping<string, dynamic>.
+    /// <summary>Named record used by BAU Asset Summary helpers so we avoid IGrouping&lt;string, dynamic&gt;.</summary>
     private sealed record BauEntry(
         string DepartmentCode,
         string DepartmentName,
@@ -26,16 +26,20 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         string MisCode
     );
 
+    /// <summary>
+    /// Builds the full Consol workbook. Sheets are added in dependency order — Actual and Budget
+    /// first, since the BAU Asset Summary sheet's SUMIFS formulas reference them by sheet name —
+    /// then reordered at the end to match the spec: BAU Asset Summary, Summary By BAU,
+    /// ค่าใช้จ่ายสมองกล, Asset, Actual, Budget.
+    /// </summary>
     public byte[] Generate(ConsolReportData data)
     {
         ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 
-        // Derive base year from ActualData.PERIOD_YEAR (Gregorian) then +543 → Thai Buddhist Era.
         int baseYear = DeriveBaseYear(data.ActualData);
 
         using var package = new ExcelPackage();
 
-        // Add Actual and Budget first — BAU Asset Summary SUMIFS reference them by sheet name.
         _logger.LogInformation("Excel: generating sheet Actual ({Rows} rows)", data.ActualData.Rows.Count);
         GenerateActual(package, data.ActualData);
         _logger.LogInformation("Excel: sheet Actual complete");
@@ -60,7 +64,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         GenerateAsset(package, data.AssetData, data.AllDept, data.AllAcc);
         _logger.LogInformation("Excel: sheet Asset complete");
 
-        // Reorder to match spec: BAU Asset Summary, Summary By BAU, ค่าใช้จ่ายสมองกล, Asset, Actual, Budget
         ReorderSheets(package,
             "BAU Asset Summary",
             "Summary By BAU",
@@ -72,7 +75,8 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         return package.GetAsByteArray();
     }
 
-    // ── Sheet: Actual ──────────────────────────────────────────────────────────
+    #region Sheet: Actual
+
     private static void GenerateActual(ExcelPackage package, DataTable allActual)
     {
         RequireColumns(allActual, "Actual", nameof(GenerateActual),
@@ -123,7 +127,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             ws.Column(i).AutoFit();
     }
 
-    // ── Sheet: Budget ──────────────────────────────────────────────────────────
+    #endregion
+
+    #region Sheet: Budget
+
     private static void GenerateBudget(ExcelPackage package, DataTable allBudget)
     {
         RequireColumns(allBudget, "Budget", nameof(GenerateBudget),
@@ -175,7 +182,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             ws.Column(i).AutoFit();
     }
 
-    // ── Sheet: BAU Asset Summary ───────────────────────────────────────────────
+    #endregion
+
+    #region Sheet: BAU Asset Summary
+
     private void GenerateBauAssetSummary(
         ExcelPackage package,
         DataTable assetSummary,
@@ -183,7 +193,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         DataTable allAccounts,
         int baseYear)
     {
-        // Join asset summary with dept and account master to enrich names / group types.
         var merged = (from asset in assetSummary.AsEnumerable()
                       join dept in allDepts.AsEnumerable()
                           on asset["DEPARTMENT_CODE"].ToString() equals dept["DEPARTMENT_CODE"].ToString() into dj
@@ -232,7 +241,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         ws.Cells.Style.Font.Name = "Arial";
         ws.Cells.Style.Font.Size = 10;
 
-        // Left-side label block (rows 3–5, cols 2–3)
         ws.Cells[3, 3].Value = "BAU:";
         ws.Cells[3, 3].Style.Font.Bold = true;
         SetAlign(ws.Cells[3, 3], ExcelHorizontalAlignment.Right, ExcelVerticalAlignment.Center);
@@ -244,12 +252,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         SetAlign(ws.Cells[4, 3], ExcelHorizontalAlignment.Center, ExcelVerticalAlignment.Center);
         SetFillColor(ws.Cells[4, 2, 5, 3], Color.LightGray);
 
-        // Account header row
         ws.Cells[6, 2].Value = "Account";
         ws.Cells[6, 3].Value = "ประเภททรัพย์สินทั่วไป";
         SetAlign(ws.Cells[6, 2, 6, 3], ExcelHorizontalAlignment.Center, ExcelVerticalAlignment.Center);
 
-        // Asset account rows starting at row 7
         int rowStart = 7;
         for (int i = 0; i < assetAccounts.Count; i++)
         {
@@ -290,7 +296,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         }
         int expSumRow = expRowStart + expenseAccounts.Count;
 
-        // Department column groups (7 columns each)
         string[] colLabels  = { "งบประมาณ", "เกิดจริง", "Forecast", "คงเหลือ", "งบประมาณ", "งบประมาณ", "งบประมาณ" };
         string[] rowColors  = { "#D6DCE4", "#E7E6E6", "#C6E0B4", "#A5A5A5", "#D6DCE4", "#D6DCE4", "#D6DCE4" };
         string[] yearColors = { "#D6DCE4", "#E7E6E6", "#E7E6E6", "#E7E6E6", "#D6DCE4", "#D6DCE4", "#D6DCE4" };
@@ -298,7 +303,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         int deptCol = 4;
         foreach (var d in allDepartments)
         {
-            // Dept name header
             ws.Cells[3, deptCol, 3, deptCol + 6].Merge = true;
             ws.Cells[3, deptCol].Value = d.DepartmentName;
             ws.Cells[3, deptCol].Style.Font.Color.SetColor(Color.Red);
@@ -336,7 +340,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         FillProjectTotalFormula(ws, rowStart, deptCol, assetAccounts, baseYear);
         FillProjectTotalFormula(ws, analysisRow + 1, deptCol, expenseAccounts, baseYear);
 
-        // Horizontal SUM rows for asset and expense totals
         int maxCol = ws.Dimension?.End.Column ?? deptCol + 6;
         for (int col = 4; col <= maxCol; col++)
         {
@@ -368,7 +371,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             ws.Column(c).Width = 15;
     }
 
-    // ── Sheet: Summary By BAU ─────────────────────────────────────────────────
+    #endregion
+
+    #region Sheet: Summary By BAU
+
     private void GenerateSummaryByBau(
         ExcelPackage package,
         DataTable assetSummary,
@@ -422,13 +428,11 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         int hRow = 3;
         int valStartCol = 7;
 
-        // Fix 1: row heights + WrapText for rows 2 and 3
         ws.Row(topRow).Height = 25;
         ws.Row(hRow).Height = 25;
         ws.Cells[topRow, 1, topRow, 200].Style.WrapText = true;
         ws.Cells[hRow, 1, hRow, 200].Style.WrapText = true;
 
-        // Static left-side headers (row 3)
         string[] leftHdrs = { "Index", "BAU Code", "BAU Name", "Go Live Date", "อัตราค่าเสื่อมราคา", "ค่าเสื่อมราคา" };
         for (int i = 0; i < leftHdrs.Length; i++)
         {
@@ -440,7 +444,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetFillColor(cell, ColorTranslator.FromHtml("#FFC000"));
         }
 
-        // Fix 1: row 2 merged group header for Y0 (cols 7-10)
         var y0GroupHdr = ws.Cells[topRow, valStartCol, topRow, valStartCol + 3];
         y0GroupHdr.Merge = true;
         y0GroupHdr.Value = $"Y0 : {baseYear}";
@@ -450,7 +453,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         SetFillColor(y0GroupHdr, ColorTranslator.FromHtml("#12501A"));
         y0GroupHdr.Style.Font.Color.SetColor(Color.White);
 
-        // Fix 1: row 2 merged group header for งบประมาณ Y1-Y3 (cols 11-13)
         var budGroupHdr = ws.Cells[topRow, valStartCol + 4, topRow, valStartCol + 6];
         budGroupHdr.Merge = true;
         budGroupHdr.Value = "งบประมาณ";
@@ -460,7 +462,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         SetFillColor(budGroupHdr, ColorTranslator.FromHtml("#A02B93"));
         budGroupHdr.Style.Font.Color.SetColor(Color.White);
 
-        // Fix 2: Y1/Y2/Y3 labels include year; row 3 only (no year sub-row)
         string[] valHdrs = { "งบประมาณ", "เกิดจริง", "Forecast", "คงเหลือ", $"Y1 : {baseYear + 1}", $"Y2 : {baseYear + 2}", $"Y3 : {baseYear + 3}" };
         string[] valClrs = { "#D6DCE4", "#E7E6E6", "#C6E0B4", "#A5A5A5", "#D6DCE4", "#D6DCE4", "#D6DCE4" };
 
@@ -475,7 +476,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             c3.Style.Fill.BackgroundColor.SetColor(ColorTranslator.FromHtml(valClrs[i]));
         }
 
-        // Fix 3: CAPEX — 1+N cols per year; row 2 merged label, row 3 Total + account names
         int capexColsPerYear = 1 + capexAccounts.Count;
         int capexStartCol = valStartCol + valHdrs.Length; // col 14
         int currentCol = capexStartCol;
@@ -516,7 +516,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             }
         }
 
-        // Fix 4: OPEX — 1+N cols per year; row 2 merged label, row 3 Total + account names
         int opexColsPerYear = 1 + opexAccounts.Count;
         int opexStartCol = currentCol;
         for (int y = 0; y <= 3; y++)
@@ -556,7 +555,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             }
         }
 
-        // Data rows start at row 4 (hRow + 1) — no year sub-row
         int dataRow = hRow + 1;
         for (int idx = 0; idx < bauRows.Count; idx++)
         {
@@ -570,7 +568,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             var dept = d.DepartmentCode;
             FillBauSummaryRowFormulas(ws, dataRow, valStartCol, dept, baseYear);
 
-            // Fix 3: CAPEX data — total SUM col (SetBorderSide) + account SUMIFS
             int col = capexStartCol;
             for (int y = 0; y <= 3; y++)
             {
@@ -597,7 +594,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
                 SetBorderSide(ws.Cells[dataRow, totalCapexCol]);
             }
 
-            // Fix 4: OPEX data — total SUM col (SetBorder) + account SUMIFS
             col = opexStartCol;
             for (int y = 0; y <= 3; y++)
             {
@@ -627,7 +623,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             dataRow++;
         }
 
-        // Fix 6: total row fill #FFF2CC; loop to lastCol - 1
         int totalRow = dataRow;
         ws.Cells[totalRow, 3].Value = "Total";
         ws.Cells[totalRow, 3].Style.Font.Bold = true;
@@ -646,7 +641,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetFillColor(ws.Cells[totalRow, c], ColorTranslator.FromHtml("#FFF2CC"));
         }
 
-        // Fix 7: column widths
         ws.Column(1).Width = 8;
         ws.Column(2).Width = 16;
         ws.Column(3).Width = 40;
@@ -657,7 +651,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             ws.Column(c).Width = 19;
     }
 
-    // ── Sheet: ค่าใช้จ่ายสมองกล ──────────────────────────────────────────────
+    #endregion
+
+    #region Sheet: ค่าใช้จ่ายสมองกล
+
     private void GenerateComputerExpense(
         ExcelPackage package,
         DataTable contractData,
@@ -684,7 +681,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         int headerRowTop = 4, headerRowBot = 5;
         int TYPEcol = 1, DEPTcol = 2, PROJcol = 3, STARTcol = 4, ENDcol = 5, DURcol = 6, TOTcol = 7;
 
-        // Left 7 columns merged rows 4-5
         string[] leftHeaders =
         {
             "ประเภทสัญญา / รายการ", "Department", "Project",
@@ -698,7 +694,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetBorder(rng); SetFillColor(rng, ColorTranslator.FromHtml("#F2F2F2"));
         }
 
-        // Y0 blocks: งบประมาณ, เกิดจริง 1-6, Forecast 7-12, A7+F5
         int y0StartCol = 8;
         var y0Blocks = new[] { $"งบประมาณ_{baseYear}", "เกิดจริง 1 - 6", "Forecast 7 - 12", "A7+F5" };
         for (int i = 0; i < y0Blocks.Length; i++)
@@ -719,7 +714,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetFillColor(ws.Cells[headerRowBot, c2], ColorTranslator.FromHtml("#FCE4D6"));
         }
 
-        // Y1–Y3 blocks
         int y1StartCol = y0StartCol + y0Blocks.Length * 2; // col 16
         for (int y = 1; y <= 3; y++)
         {
@@ -739,7 +733,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetFillColor(ws.Cells[headerRowBot, c2], ColorTranslator.FromHtml("#E2EFDA"));
         }
 
-        // เปรียบเทียบ block
         int cmpStartCol = y1StartCol + 3 * 2; // col 22
         {
             var hdr = ws.Cells[headerRowTop, cmpStartCol, headerRowTop, cmpStartCol + 1];
@@ -756,7 +749,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetFillColor(ws.Cells[headerRowBot, cmpStartCol + 1], ColorTranslator.FromHtml("#FFF2CC"));
         }
 
-        // %GR block
         int grStartCol = cmpStartCol + 2; // col 24
         {
             var hdr = ws.Cells[headerRowTop, grStartCol, headerRowTop, grStartCol + 1];
@@ -778,7 +770,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         ws.Row(headerRowTop).Height = 24;
         ws.Row(headerRowBot).Height = 24;
 
-        // Column positions
         int colBudget_BAU  = y0StartCol,     colBudget_PRJ  = y0StartCol + 1;
         int colAct16_BAU   = y0StartCol + 2, colAct16_PRJ   = y0StartCol + 3;
         int colFcst712_BAU = y0StartCol + 4, colFcst712_PRJ = y0StartCol + 5;
@@ -789,7 +780,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         int cmpBAU = cmpStartCol, cmpPRJ = cmpStartCol + 1;
         int grBAU  = grStartCol,  grPRJ  = grStartCol + 1;
 
-        // Prepare data
         var grouped = contractData.AsEnumerable()
             .Select(r => new
             {
@@ -894,17 +884,14 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
                 SetNumberFormat(ws.Cells[dataRow, TOTcol], "#,##0.00");
                 for (int c = TYPEcol; c <= TOTcol; c++) SetBorder(ws.Cells[dataRow, c]);
 
-                // งบประมาณ Y0
                 if (isBAU) { ws.Cells[dataRow, colBudget_BAU].Value = (double)item.BUDGET_Y0; ws.Cells[dataRow, colBudget_PRJ].Value = 0.0; }
                 else       { ws.Cells[dataRow, colBudget_BAU].Value = 0.0; ws.Cells[dataRow, colBudget_PRJ].Value = (double)item.BUDGET_Y0; }
                 SetNumberFormat(ws.Cells[dataRow, colBudget_BAU]); SetNumberFormat(ws.Cells[dataRow, colBudget_PRJ]);
 
-                // เกิดจริง 1-6
                 if (isBAU) { ws.Cells[dataRow, colAct16_BAU].Value = (double)item.ACTUAL_1_6; ws.Cells[dataRow, colAct16_PRJ].Value = 0.0; }
                 else       { ws.Cells[dataRow, colAct16_BAU].Value = 0.0; ws.Cells[dataRow, colAct16_PRJ].Value = (double)item.ACTUAL_1_6; }
                 SetNumberFormat(ws.Cells[dataRow, colAct16_BAU]); SetNumberFormat(ws.Cells[dataRow, colAct16_PRJ]);
 
-                // Forecast 7-12
                 if (isBAU) { ws.Cells[dataRow, colFcst712_BAU].Value = (double)item.FCST_7_12; ws.Cells[dataRow, colFcst712_PRJ].Value = 0.0; }
                 else       { ws.Cells[dataRow, colFcst712_BAU].Value = 0.0; ws.Cells[dataRow, colFcst712_PRJ].Value = (double)item.FCST_7_12; }
                 SetNumberFormat(ws.Cells[dataRow, colFcst712_BAU]); SetNumberFormat(ws.Cells[dataRow, colFcst712_PRJ]);
@@ -916,7 +903,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
                     ws.Cells[dataRow, colSum_PRJ].Formula = $"{ws.Cells[dataRow, colAct16_PRJ].Address}+{ws.Cells[dataRow, colFcst712_PRJ].Address}";
                 SetNumberFormat(ws.Cells[dataRow, colSum_BAU]); SetNumberFormat(ws.Cells[dataRow, colSum_PRJ]);
 
-                // Y1–Y3
                 if (isBAU) { ws.Cells[dataRow, y1BAU].Value = (double)item.AMT_Y1; ws.Cells[dataRow, y1PRJ].Value = 0.0; }
                 else       { ws.Cells[dataRow, y1BAU].Value = 0.0; ws.Cells[dataRow, y1PRJ].Value = (double)item.AMT_Y1; }
                 SetNumberFormat(ws.Cells[dataRow, y1BAU]); SetNumberFormat(ws.Cells[dataRow, y1PRJ]);
@@ -943,7 +929,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
                 dataRow++;
             }
 
-            // Type header row SUMs
             int typeDataStart = typeHeaderRow + 1;
             int typeDataEnd   = dataRow - 1;
             for (int c = y0StartCol; c <= cmpPRJ; c++)
@@ -963,7 +948,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             SetFillColor(ws.Cells[typeHeaderRow, grPRJ], ColorTranslator.FromHtml("#DAEEF3"));
         }
 
-        // Grand "รวม" row
         if (typeHeaderRows.Count > 0)
         {
             int grandRow = dataRow;
@@ -998,12 +982,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             ws.Cells[grandRow, grPRJ].Style.Font.Bold = true;
         }
 
-        // Column widths
         ws.Column(TYPEcol).Width = 60; ws.Column(DEPTcol).Width = 30; ws.Column(PROJcol).Width = 22;
         ws.Column(STARTcol).Width = 16; ws.Column(ENDcol).Width = 16; ws.Column(DURcol).Width = 14; ws.Column(TOTcol).Width = 20;
         for (int c = y0StartCol; c <= grPRJ; c++) ws.Column(c).Width = 15;
 
-        // Hide rows 1-3 and cols 4-7
         ws.Row(1).Hidden = true; ws.Row(2).Hidden = true; ws.Row(3).Hidden = true;
         ws.Column(STARTcol).Hidden = true;
         ws.Column(ENDcol).Hidden   = true;
@@ -1013,7 +995,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         ws.View.FreezePanes(headerRowBot + 1, 1);
     }
 
-    // ── Sheet: Asset ───────────────────────────────────────────────────────────
+    #endregion
+
+    #region Sheet: Asset
+
     private static void GenerateAsset(ExcelPackage package, DataTable assetData, DataTable allDepts, DataTable allAccounts)
     {
         var deptMap = allDepts.AsEnumerable()
@@ -1202,8 +1187,15 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         for (int c2 = firstDeptCol; c2 <= colTotal; c2++) ws.Column(c2).Width = 22;
     }
 
-    // ── Private helpers ────────────────────────────────────────────────────────
+    #endregion
 
+    #region Private helpers
+
+    /// <summary>
+    /// Sets sheet tab order to <paramref name="order"/>. <c>MoveToStart</c> reverses each time
+    /// it's called, so this moves each sheet to the start twice — once forward, once in
+    /// reverse — to land on the intended order.
+    /// </summary>
     private static void ReorderSheets(ExcelPackage package, params string[] order)
     {
         for (int i = 0; i < order.Length; i++)
@@ -1212,7 +1204,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
             if (ws is not null)
                 package.Workbook.Worksheets.MoveToStart(order[i]);
         }
-        // MoveToStart reverses, so move in reverse to achieve the desired order.
         for (int i = order.Length - 1; i >= 0; i--)
         {
             var ws = package.Workbook.Worksheets[order[i]];
@@ -1221,6 +1212,11 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         }
     }
 
+    /// <summary>
+    /// Derives the base year from ActualData.PERIOD_YEAR, always returning Thai Buddhist Era.
+    /// If the stored year is already a Buddhist Era year (&gt; 2500), returns it as-is; if it's a
+    /// Gregorian year (&lt; 2500), converts by adding 543.
+    /// </summary>
     private static int DeriveBaseYear(DataTable actualData)
     {
         if (actualData.Rows.Count == 0) return DateTime.Today.Year;
@@ -1233,12 +1229,10 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         if (years.Count == 0) return DateTime.Today.Year;
 
         int minYear = years.Min();
-        // If the stored year is already a Buddhist Era year (> 2500), return as-is.
-        // If it's a Gregorian year (< 2500), convert to Buddhist Era.
         return minYear > 2500 ? minYear : minYear + 543;
     }
 
-    // Fills the 7 SUMIFS formula columns for one department within BAU Asset Summary.
+    /// <summary>Fills the 7 SUMIFS formula columns for one department within BAU Asset Summary.</summary>
     private void FillBauDataWithFormula(
         ExcelWorksheet ws,
         int startRow,
@@ -1291,7 +1285,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // Fills BAU Summary row: 7 value columns using SUMIFS for a given department.
+    /// <summary>Fills BAU Summary row: 7 value columns using SUMIFS for a given department.</summary>
     private static void FillBauSummaryRowFormulas(ExcelWorksheet ws, int row, int startCol, string deptCode, int baseYear)
     {
         string colBudget   = GetExcelColumnName(startCol + 0);
@@ -1313,7 +1307,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // Total column header for BAU Asset Summary (ported from ConsolBudget).
+    /// <summary>Total column header for BAU Asset Summary (ported from ConsolBudget).</summary>
     private void DrawProjectForecastHeaders(ExcelWorksheet ws, int startCol, int startRow, string label, int baseYear)
     {
         ws.Cells[startRow, startCol, startRow, startCol + 48].Merge = true;
@@ -1362,7 +1356,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         SetBorder(range);
     }
 
-    // Total column data filler for BAU Asset Summary (ported from ConsolBudget).
+    /// <summary>Total column data filler for BAU Asset Summary (ported from ConsolBudget).</summary>
     private void FillProjectTotalFormula(
         ExcelWorksheet ws,
         int startRow,
@@ -1421,7 +1415,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // Writes amount with ConsolBudget formatting: 0→"-", negative→"(abs)", positive→#,##0.00
+    /// <summary>Writes amount with ConsolBudget formatting: 0→"-", negative→"(abs)", positive→#,##0.00.</summary>
     private static void WriteAmount(ExcelRange cell, object? raw)
     {
         if (raw is null || raw == DBNull.Value) return;
@@ -1444,7 +1438,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
         }
     }
 
-    // Converts a 1-based column number to Excel column letter(s): 1→A, 26→Z, 27→AA.
+    /// <summary>Converts a 1-based column number to Excel column letter(s): 1→A, 26→Z, 27→AA.</summary>
     private static string GetExcelColumnName(int col)
     {
         string name = string.Empty;
@@ -1489,7 +1483,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
     private static int ToInt(object? v)
         => v is null || v == DBNull.Value ? 0 : int.TryParse(v.ToString(), out int n) ? n : 0;
 
-    // Returns null (blank cell) when the value is absent or non-numeric — never throws.
+    /// <summary>Returns null (blank cell) when the value is absent or non-numeric — never throws.</summary>
     private static int? ToIntNullable(object? v)
         => v is null || v == DBNull.Value ? null : int.TryParse(v.ToString(), out int n) ? n : null;
 
@@ -1499,7 +1493,7 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
     private static DateTime? ParseDate(string? s)
         => string.IsNullOrWhiteSpace(s) ? null : DateTime.TryParse(s, out var d) ? d : null;
 
-    // Throws a clear, actionable exception when the DataTable is missing an expected column.
+    /// <summary>Throws a clear, actionable exception when the DataTable is missing an expected column.</summary>
     private static void RequireColumns(DataTable dt, string sheet, string method, params string[] columns)
     {
         foreach (var col in columns)
@@ -1510,4 +1504,6 @@ public sealed class ConsolExcelGenerator : IConsolExcelGenerator
                     $"Available columns: {string.Join(", ", dt.Columns.Cast<DataColumn>().Select(c => c.ColumnName))}");
         }
     }
+
+    #endregion
 }

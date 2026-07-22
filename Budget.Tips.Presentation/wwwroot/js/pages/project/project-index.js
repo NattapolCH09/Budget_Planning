@@ -13,7 +13,7 @@ let pageSize = 10;
 
 async function loadProjects() {
     try {
-        const res  = await fetch(window.apiUrl('api/projects'));
+        const res  = await fetch(btApi.projects.list());
         allItems   = await res.json();
         applyFilter();
     } catch (err) {
@@ -69,7 +69,7 @@ function renderTable() {
             <td style="text-align:center">${budgetBadge}</td>
             <td style="text-align:center"><span class="badge-count">${r.deptCount}</span></td>
             <td style="text-align:center">
-                <a href="${window.apiUrl('Settings/Projects/' + encodeURIComponent(r.projectCode))}"
+                <a href="${btApi.pages.projectDetail(r.projectCode)}"
                    class="btn-view-detail">
                     <i class="fa-solid fa-eye"></i>
                     <span>ดูรายละเอียด</span>
@@ -145,7 +145,7 @@ function clearErrors() {
 
 async function loadDeptOptions(selectId) {
     try {
-        const res   = await fetch(window.apiUrl('Settings/GetActiveDepartments'));
+        const res   = await fetch(btApi.departments.activeList());
         const items = await res.json();
         const sel   = document.getElementById(selectId);
         sel.innerHTML = '<option value="">— เลือกแผนก —</option>';
@@ -184,7 +184,7 @@ async function saveProject() {
     const btn = document.getElementById('btnAddSave');
     btn.disabled = true;
     try {
-        const res = await fetch(window.apiUrl('api/projects'), {
+        const res = await fetch(btApi.projects.list(), {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify({ projectCode: code, projectName: name, mapId }),

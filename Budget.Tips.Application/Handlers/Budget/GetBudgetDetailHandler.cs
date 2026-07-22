@@ -27,16 +27,12 @@ public sealed class GetBudgetDetailHandler
         return vm;
     }
 
-    // ── Phase 2A: persona-driven action gates ────────────────────────────────
-    //
-    // When test mode is OFF:  UserRole, CanReview, CanEdit stay at the repo's
-    //                         defaults (currently "role-requester" / false).
-    //
-    // When test mode is ON:   persona overrides UserRole so detail.js actionsMap
-    //                         automatically shows the right buttons — no JS change needed.
-    //
-    // Future: combine with real AD-position check when both signals coexist.
-
+    /// <summary>
+    /// When test mode is OFF, UserRole/CanReview/CanEdit stay at the repo's defaults (currently
+    /// "role-requester" / false). When test mode is ON, persona overrides UserRole so detail.js
+    /// actionsMap automatically shows the right buttons — no JS change needed. Future: combine
+    /// with real AD-position check when both signals coexist.
+    /// </summary>
     private void ApplyTestModePersona(BudgetDetailVm vm)
     {
         var state = _testMode.Current;
@@ -52,7 +48,7 @@ public sealed class GetBudgetDetailHandler
             _                 => "role-requester"   // Drafter
         };
 
-        // ── Explicit boolean flags for window.__bdPage (Phase 2A) ────────────
+        // ── Explicit boolean flags for window.__bdPage ────────────
         // Reviewable statuses: Pending (awaiting first review) + Revise
         //                       (requester asked for changes, reviewer decides).
         bool isReviewable = vm.Status is BudgetStatus.Pending or BudgetStatus.Revise;

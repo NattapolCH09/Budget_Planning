@@ -13,12 +13,14 @@ public sealed class GetProjectDetailQueryHandler
 
     public GetProjectDetailQueryHandler(IProjectManagementRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Enriches the detail with the audit log — non-fatal: returns empty when the log is unavailable.
+    /// </summary>
     public async Task<ProjectDetailVm?> Handle(GetProjectDetailQuery q, CancellationToken ct)
     {
         var detail = await _repo.GetByCodeAsync(q.ProjectCode, ct);
         if (detail is null) return null;
 
-        // Enrich with audit log (non-fatal: returns empty when log is unavailable).
         var log = await _repo.GetLogAsync(q.ProjectCode, ct);
         return new ProjectDetailVm
         {

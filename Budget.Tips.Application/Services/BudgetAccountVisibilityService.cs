@@ -9,14 +9,14 @@ public sealed record BudgetAccountVisibilityOptions(
 
 public sealed class BudgetAccountVisibilityService : IBudgetAccountVisibilityService
 {
-    // Visible ONLY when the request's department MapId is in HrMapIds.
+    /// <summary>Visible only when the request's department MapId is in <c>opts.HrMapIds</c>.</summary>
     private static readonly HashSet<string> HrOnly = new(StringComparer.Ordinal)
     {
         "60101001", "60104001", "60106001", "60107001", "60108001", "60109001",
         "60110001", "60114001", "60115001", "60340001"
     };
 
-    // Visible when MapId is in HrMapIds OR SecretaryMapIds.
+    /// <summary>Visible when MapId is in <c>opts.HrMapIds</c> or <c>opts.SecretaryMapIds</c>.</summary>
     private static readonly HashSet<string> HrOrSecretary = new(StringComparer.Ordinal)
     {
         "60105001", "60111001", "60112001", "60113001"
@@ -31,18 +31,23 @@ public sealed class BudgetAccountVisibilityService : IBudgetAccountVisibilitySer
         _secretaryMapIds = new HashSet<long>(opts.SecretaryMapIds);
     }
 
+    /// <summary>
+    /// True when the account is unrestricted (shown to everyone), or when
+    /// <paramref name="mapId"/> is null (fail-open — unknown department is never hidden), or
+    /// when <paramref name="mapId"/> is in the allowed set for the account's restriction tier
+    /// (HR-only, or HR-or-Secretary).
+    /// </summary>
     public bool IsVisible(string accountCode, long? mapId)
     {
         if (!HrOnly.Contains(accountCode) && !HrOrSecretary.Contains(accountCode))
-            return true;   // unrestricted account — always shown
+            return true;
 
         if (mapId is null)
-            return true;   // department unknown — fail-open, do not hide
+            return true;
 
         if (HrOnly.Contains(accountCode))
             return _hrMapIds.Contains(mapId.Value);
 
-        // HrOrSecretary
         return _hrMapIds.Contains(mapId.Value) || _secretaryMapIds.Contains(mapId.Value);
     }
 

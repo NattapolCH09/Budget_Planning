@@ -1,38 +1,34 @@
 using Budget.Tips.Application.Abstractions;
+using Budget.Tips.Domain.DTOs;
 using MediatR;
 
 namespace Budget.Tips.Application.Commands.Budget;
 
-// ── Detail line DTO ───────────────────────────────────────────
-public sealed record BudgetRequestLineDto(
-    string  AccountCode,
-    int     PeriodMonth,    // 1–12
-    int     ForecastType,   // 0=F0 / 1=F1 / 2=F2 / 3=F3
-    decimal ForecastAmount,
-    string? ItemName     = null, // null = aggregated OPEX row; non-null = per-item (asset/brain)
-    string? ContractType = null, // brain lines only — fixed CT-group name; null for OPEX/asset
-    int     ItemSeq      = 0,    // per-item running number within a request (asset/brain); 0 = OPEX. Lets same-named items coexist.
-    int     Qty          = 1,    // sub-row quantity (asset/brain); 0/null on the wire → DBNull (legacy = 1)
-    int?      DurationY  = null,  // asset lifespan years; null for brain/OPEX/legacy
-    DateTime? GoLiveDate = null   // asset go-live date per FT; parsed from ISO string in the controller
-);
-
-// ── Command (MediatR IRequest) ────────────────────────────────
+/// <summary>Returns the REQUEST_ID.</summary>
+/// <param name="RequestId">0 = new record; &gt;0 = update existing.</param>
+/// <param name="BudgetType">"BAU" or "Project".</param>
+/// <param name="Status">"Draft" | "Editing" | "Pending".</param>
+/// <param name="CreatedBy">DOMAIN\user from Windows auth.</param>
+/// <param name="IsAutosave">
+/// True for the wizard's debounced background saves: header/lines are persisted but
+/// STATUS is left unchanged, REVISION_COUNT is not incremented, and no REQ_HISTORY
+/// row is written. Explicit user actions (Save Draft / Submit) send false.
+/// </param>
 public sealed record SaveBudgetRequestCommand(
-    long                                         RequestId,       // 0 = new record; >0 = update existing
+    long                                         RequestId,
     long                                         MapId,
     int                                          FiscalYear,
-    string                                       BudgetType,      // "BAU" or "Project"
+    string                                       BudgetType,
     string?                                      ProjectCode,
     string?                                      Notes,
     decimal                                      TotalBudget,
     decimal                                      TotalForecast,
-    string                                       Status,          // "Draft" | "Editing" | "Pending"
-    string                                       CreatedBy,       // DOMAIN\user from Windows auth
-    IReadOnlyList<BudgetRequestLineDto>          Lines
-) : IRequest<long>;                                               // returns REQUEST_ID
+    string                                       Status,
+    string                                       CreatedBy,
+    IReadOnlyList<BudgetRequestLineDto>          Lines,
+    bool                                         IsAutosave = false
+) : IRequest<long>;
 
-// ── Handler ──────────────────────────────────────────────────
 public sealed class SaveBudgetRequestCommandHandler
     : IRequestHandler<SaveBudgetRequestCommand, long>
 {

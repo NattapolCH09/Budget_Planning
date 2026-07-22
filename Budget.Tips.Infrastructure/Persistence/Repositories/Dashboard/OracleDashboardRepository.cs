@@ -59,7 +59,7 @@ public sealed class OracleDashboardRepository : IDashboardRepository
                 "ALL FILE_IDs, which double-counts old files.");
     }
 
-    // ── Public entry point ───────────────────────────────────────────────────
+    #region Public entry point
     public async Task<DashboardRawData> GetSummaryAsync(
         int                  fiscalYear,
         IReadOnlyList<long>? mapIds,
@@ -128,8 +128,9 @@ public sealed class OracleDashboardRepository : IDashboardRepository
             CurrentYearActualRows  = currentYearActualTask.Result,
         };
     }
+    #endregion
 
-    // ── Query 1: budget requests ─────────────────────────────────────────────
+    #region Query 1: budget requests
     private async Task<IReadOnlyList<DashRequestRow>> LoadRequestsAsync(
         int                  fiscalYear,
         IReadOnlyList<long>? mapIds,
@@ -220,11 +221,14 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 
-    // ── Query 2a: monthly actual (ACTUALDETAIL, FILE_ID-scoped to BudgetBaseline:FileIdActual) ──
-    // VW_BUDGET_SR_ACC summed ACTUAL_AMOUNT across ALL FILE_IDs and exposed no FILE_ID to
-    // filter on, double-counting once more than one actual file existed for a period — same
-    // bug as the budget queries, fixed the same way (mirrors OracleChecklistRepository).
+    #region Query 2a: monthly actual (ACTUALDETAIL, FILE_ID-scoped to BudgetBaseline:FileIdActual)
+    /// <summary>
+    /// VW_BUDGET_SR_ACC summed ACTUAL_AMOUNT across ALL FILE_IDs and exposed no FILE_ID to
+    /// filter on, double-counting once more than one actual file existed for a period — same
+    /// bug as the budget queries, fixed the same way (mirrors OracleChecklistRepository).
+    /// </summary>
     private async Task<IReadOnlyList<DashActualMonthRow>> LoadMonthlyActualAsync(
         int                  fiscalYear,
         IReadOnlyList<long>? mapIds,
@@ -283,12 +287,15 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 
-    // ── Query 2b: Y1/Y2/Y3 totals from REQUEST_DETAIL ───────────────────────
-    // FORECAST_TYPE n → PERIOD_YEAR = header.FISCAL_YEAR - 1 + n (P2 encoding — see
-    // OracleBudgetRequestRepository's ":py" comment and wizard.js's clsMap). So for the
-    // selected dashboard fiscal year `fy`: FT=1 → fy (the year actually being requested),
-    // FT=2 → fy+1, FT=3 → fy+2. FT=0 (→ fy-1) isn't needed by the dashboard — not queried.
+    #region Query 2b: Y1/Y2/Y3 totals from REQUEST_DETAIL
+    /// <summary>
+    /// FORECAST_TYPE n → PERIOD_YEAR = header.FISCAL_YEAR - 1 + n (P2 encoding — see
+    /// OracleBudgetRequestRepository's ":py" comment and wizard.js's clsMap). So for the
+    /// selected dashboard fiscal year `fy`: FT=1 → fy (the year actually being requested),
+    /// FT=2 → fy+1, FT=3 → fy+2. FT=0 (→ fy-1) isn't needed by the dashboard — not queried.
+    /// </summary>
     private async Task<IReadOnlyList<DashForecastDetailRow>> LoadForecastYearsAsync(
         IReadOnlyList<long> requestIds,
         CancellationToken   ct)
@@ -333,8 +340,9 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 
-    // ── Query 2c: monthly Y0 forecast (per month) from REQUEST_DETAIL ────────
+    #region Query 2c: monthly Y0 forecast (per month) from REQUEST_DETAIL
     private async Task<decimal[]> LoadMonthlyForecastAsync(
         IReadOnlyList<long> requestIds,
         CancellationToken   ct)
@@ -377,8 +385,9 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return result;
     }
+    #endregion
 
-    // ── Query 2e: project list from VW_BUDGET_SR_PROJECT_BY_YEAR ─────────────
+    #region Query 2e: project list from VW_BUDGET_SR_PROJECT_BY_YEAR
     private async Task<IReadOnlyList<DashProjectRow>> LoadProjectsAsync(
         int                  fiscalYear,
         IReadOnlyList<long>? mapIds,
@@ -426,8 +435,9 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 
-    // ── Query 2d: all active departments for filter dropdown ─────────────────
+    #region Query 2d: all active departments for filter dropdown
     private async Task<IReadOnlyList<DashDeptRow>> LoadDepartmentsAsync(CancellationToken ct)
     {
         const string sql = @"
@@ -461,10 +471,13 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 
-    // ── Query 2f: Total Budget summed (respects statusGroup filter) ─────────
-    // When statusGroup is null the query counts every request regardless of status.
-    // When a status group is selected the KPI and table both reflect the same slice.
+    #region Query 2f: Total Budget summed (respects statusGroup filter)
+    /// <summary>
+    /// When statusGroup is null the query counts every request regardless of status.
+    /// When a status group is selected the KPI and table both reflect the same slice.
+    /// </summary>
     private async Task<decimal> LoadTotalBudgetAllStatusesAsync(
         int                  fiscalYear,
         IReadOnlyList<long>? mapIds,
@@ -523,18 +536,21 @@ public sealed class OracleDashboardRepository : IDashboardRepository
             throw;
         }
     }
+    #endregion
 
-    // ── Legacy budget total (BUDGET_SMARTREP_BUDGETDETAIL) ──────────────────
-    // Old Excel-upload pipeline, pre-dates BUDGET_SMARTREP_BUDGET_REQUEST. Fact table
-    // stores DEPARTMENT_CODE, not MAP_ID (see CLAUDE.md §5.1) — resolve via
-    // BUDGET_SMARTREP_DEPT_MAP_DTL (all dept codes ever mapped, not just CURRENT_FLAG=1,
-    // since a historical row may carry a dept code that's since been retired). Also backs
-    // the Report console's "ภาพรวมปีฐาน" endpoint (GetLegacyBudgetTotalQuery →
-    // /api/dashboard/legacy-budget-total, called from report-console.js). Applies the same
-    // BudgetBaseline:FileIdMain scope as LoadCurrentYearApprovedBudgetAsync (Query 2g) so
-    // both the dashboard KPI and the report console return consistent, correctly-scoped
-    // totals instead of the report console double-counting old data files across all
-    // FILE_IDs.
+    #region Legacy budget total (BUDGET_SMARTREP_BUDGETDETAIL)
+    /// <summary>
+    /// Old Excel-upload pipeline, pre-dates BUDGET_SMARTREP_BUDGET_REQUEST. Fact table
+    /// stores DEPARTMENT_CODE, not MAP_ID (see CLAUDE.md §5.1) — resolve via
+    /// BUDGET_SMARTREP_DEPT_MAP_DTL (all dept codes ever mapped, not just CURRENT_FLAG=1,
+    /// since a historical row may carry a dept code that's since been retired). Also backs
+    /// the Report console's "ภาพรวมปีฐาน" endpoint (GetLegacyBudgetTotalQuery →
+    /// /api/dashboard/legacy-budget-total, called from report-console.js). Applies the same
+    /// BudgetBaseline:FileIdMain scope as LoadCurrentYearApprovedBudgetAsync (Query 2g) so
+    /// both the dashboard KPI and the report console return consistent, correctly-scoped
+    /// totals instead of the report console double-counting old data files across all
+    /// FILE_IDs.
+    /// </summary>
     public async Task<decimal> GetLegacyBudgetTotalAsync(
         int                  fiscalYear,
         IReadOnlyList<long>? mapIds,
@@ -582,15 +598,18 @@ public sealed class OracleDashboardRepository : IDashboardRepository
             throw;
         }
     }
+    #endregion
 
-    // ── Query 2g: Total Budget KPI — current-year (fy-1) approved budget ────
-    // Same PERIOD_YEAR + DEPT_MAP_DTL dept-scope shape as GetLegacyBudgetTotalAsync, plus the
-    // same FILE_ID filter against BudgetBaseline:FileIdMain — GetLegacyBudgetTotalAsync now
-    // applies this same baseline scope (previously it summed across all FILE_IDs, which
-    // double-counted old data files; see that method's doc comment). Kept as a separate
-    // method because this one is private/dashboard-only and does not honor the
-    // status/budgetType/project filters that the request-based KPIs do —
-    // BUDGET_SMARTREP_BUDGETDETAIL has no such columns.
+    #region Query 2g: Total Budget KPI — current-year (fy-1) approved budget
+    /// <summary>
+    /// Same PERIOD_YEAR + DEPT_MAP_DTL dept-scope shape as GetLegacyBudgetTotalAsync, plus the
+    /// same FILE_ID filter against BudgetBaseline:FileIdMain — GetLegacyBudgetTotalAsync now
+    /// applies this same baseline scope (previously it summed across all FILE_IDs, which
+    /// double-counted old data files; see that method's doc comment). Kept as a separate
+    /// method because this one is private/dashboard-only and does not honor the
+    /// status/budgetType/project filters that the request-based KPIs do —
+    /// BUDGET_SMARTREP_BUDGETDETAIL has no such columns.
+    /// </summary>
     private async Task<decimal> LoadCurrentYearApprovedBudgetAsync(
         int                  currentYear,
         IReadOnlyList<long>? mapIds,
@@ -638,13 +657,16 @@ public sealed class OracleDashboardRepository : IDashboardRepository
             throw;
         }
     }
+    #endregion
 
-    // ── Query 2h: 2026 (fy-1) Budget per (MapId, ProjectCode) — table BUDGET column ──────
-    // Same table/year/FILE_ID scope as LoadCurrentYearApprovedBudgetAsync (the KPI), grouped
-    // per row instead of summed to one total, so the table's "2026 (CURRENT)" BUDGET column
-    // reconciles with the KPI strip. The DISTINCT dept-code→map-id derived table guards
-    // against JOIN fan-out — per the identity model (CLAUDE.md §5.1) each DEPT_CODE belongs
-    // to exactly one MAP_ID, but DEPT_MAP_DTL itself is not guaranteed distinct on DEPT_CODE.
+    #region Query 2h: 2026 (fy-1) Budget per (MapId, ProjectCode) — table BUDGET column
+    /// <summary>
+    /// Same table/year/FILE_ID scope as LoadCurrentYearApprovedBudgetAsync (the KPI), grouped
+    /// per row instead of summed to one total, so the table's "2026 (CURRENT)" BUDGET column
+    /// reconciles with the KPI strip. The DISTINCT dept-code→map-id derived table guards
+    /// against JOIN fan-out — per the identity model (CLAUDE.md §5.1) each DEPT_CODE belongs
+    /// to exactly one MAP_ID, but DEPT_MAP_DTL itself is not guaranteed distinct on DEPT_CODE.
+    /// </summary>
     private async Task<IReadOnlyList<DashCurrentYearRow>> LoadCurrentYearBudgetGroupedAsync(
         int                  currentYear,
         IReadOnlyList<long>? mapIds,
@@ -704,11 +726,14 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 
-    // ── Query 2i: 2026 (fy-1) Actual per (MapId, ProjectCode) — table ACTUAL column ──────
-    // Same source as the KPI's Actual (LoadMonthlyActualAsync → BUDGET_SMARTREP_ACTUALDETAIL,
-    // FILE_ID-scoped to BudgetBaseline:FileIdActual), grouped per row instead of per month, so
-    // the table's "2026 (CURRENT)" ACTUAL column reconciles with the KPI strip.
+    #region Query 2i: 2026 (fy-1) Actual per (MapId, ProjectCode) — table ACTUAL column
+    /// <summary>
+    /// Same source as the KPI's Actual (LoadMonthlyActualAsync → BUDGET_SMARTREP_ACTUALDETAIL,
+    /// FILE_ID-scoped to BudgetBaseline:FileIdActual), grouped per row instead of per month, so
+    /// the table's "2026 (CURRENT)" ACTUAL column reconciles with the KPI strip.
+    /// </summary>
     private async Task<IReadOnlyList<DashCurrentYearRow>> LoadCurrentYearActualGroupedAsync(
         int                  currentYear,
         IReadOnlyList<long>? mapIds,
@@ -768,4 +793,5 @@ public sealed class OracleDashboardRepository : IDashboardRepository
         }
         return list;
     }
+    #endregion
 }

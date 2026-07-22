@@ -173,49 +173,7 @@
 
 
 @section Styles {
-    <style>
-        /* ── Shared modal chrome ── */
-        .dm-overlay { position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000; }
-        .dm-modal   { position:fixed;inset:0;display:flex;align-items:center;
-                      justify-content:center;z-index:1001;padding:16px; }
-        .dm-modal-box { background:#fff;border-radius:10px;width:100%;max-width:520px;
-                        box-shadow:0 8px 32px rgba(0,0,0,.18);overflow:hidden; }
-        .dm-modal-head { display:flex;align-items:center;justify-content:space-between;
-                         padding:16px 20px;border-bottom:1px solid #e5e7eb; }
-        .dm-modal-title { font-weight:600;font-size:1rem; }
-        .dm-modal-close { background:none;border:none;cursor:pointer;color:#6b7280;
-                          padding:4px 6px;border-radius:4px; }
-        .dm-modal-close:hover { background:#f3f4f6; }
-        .dm-modal-body { padding:20px; }
-        .dm-modal-foot { padding:12px 20px;border-top:1px solid #e5e7eb;
-                         display:flex;align-items:center;gap:8px; }
-        .dm-field-err  { color:#dc2626;font-size:.78rem;margin-top:4px;min-height:1rem; }
-        .dm-modal-err  { margin-top:12px;padding:10px 14px;background:#fef2f2;
-                         border:1px solid #fecaca;border-radius:6px;
-                         color:#dc2626;font-size:.85rem; }
-        .req { color:#dc2626; }
-        /* ── Choice cards (Step 1) ── */
-        .dm-choice-grid { display:grid;grid-template-columns:1fr 1fr;gap:12px; }
-        .dm-choice-card { display:flex;flex-direction:column;align-items:center;
-                          padding:20px 16px;border:2px solid #e5e7eb;border-radius:8px;
-                          cursor:pointer;background:#fff;text-align:center;
-                          transition:border-color .15s,background .15s; }
-        .dm-choice-card:hover { border-color:#3b82f6;background:#eff6ff; }
-        .dm-choice-icon  { font-size:2rem;margin-bottom:8px; }
-        .dm-choice-label { font-weight:600;font-size:.95rem;margin-bottom:4px; }
-        .dm-choice-desc  { font-size:.8rem;color:#6b7280; }
-        /* ── Status filter radios ── */
-        .dm-radio-group { display:flex;gap:12px;align-items:center; }
-        .dm-radio-label { display:flex;align-items:center;gap:4px;font-size:.85rem;
-                          cursor:pointer;white-space:nowrap; }
-        /* ── Status badges ── */
-        .badge-active   { background:#dcfce7;color:#16a34a;padding:2px 8px;
-                          border-radius:999px;font-size:.78rem;font-weight:600; }
-        .badge-inactive { background:#f1f5f9;color:#64748b;padding:2px 8px;
-                          border-radius:999px;font-size:.78rem;font-weight:600; }
-        /* ── Force hidden attribute to win over display:flex on modal elements ── */
-        .dm-modal[hidden], .dm-overlay[hidden] { display: none !important; }
-    </style>
+    <link rel="stylesheet" href="~/css/pages/department/index.css" asp-append-version="true" />
 }
 
 @section Scripts {

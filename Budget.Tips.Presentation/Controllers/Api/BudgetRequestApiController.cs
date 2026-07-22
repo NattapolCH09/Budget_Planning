@@ -7,8 +7,10 @@ using Budget.Tips.Application.Helpers;
 using Budget.Tips.Application.Queries.Budget;
 using Budget.Tips.Application.Commands.Budget;
 using Budget.Tips.Application.ViewModels.Budget;
+using Budget.Tips.Domain.DTOs;
 using Budget.Tips.Domain.ValueObjects.Budget;
 using Budget.Tips.Application.Abstractions;
+using Budget.Tips.Presentation.Models.Api.Budget;
 using Budget.Tips.Presentation.Services;
 
 namespace Budget.Tips.Presentation.Controllers.Api;
@@ -27,16 +29,34 @@ public sealed class BudgetRequestApiController : ControllerBase
         _testMode = testMode;
     }
 
-    // ── Department scope ─────────────────────────────────────────────────
-    // Mirrors BudgetController.CanAccessDept — a Drafter may only save requests for their
-    // own ROLEDEPT-assigned department(s); Reviewer/Admin are unrestricted.
+    #region Department Scope
+
+    /// <summary>
+    /// Mirrors BudgetController.CanAccessDept — a Drafter may only save requests for their
+    /// own ROLEDEPT-assigned department(s); Reviewer/Admin are unrestricted.
+    /// </summary>
     private bool CanAccessDept(long mapId)
     {
         var tm = _testMode.Current;
-        if (tm.Role != TestRole.Drafter) return true;         // Reviewer/Admin: all departments
-        return tm.DepartmentMapIds?.Contains(mapId) ?? false; // Drafter: own departments only
+        if (tm.Role != TestRole.Drafter) return true;
+        return tm.DepartmentMapIds?.Contains(mapId) ?? false;
     }
 
+    #endregion
+
+    #region List & Overview
+
+    /// <summary>
+    /// Paged, filterable list of budget requests. The KPI <c>summary</c> block reflects only
+    /// the non-status filters (department / fiscal year / type / keyword) — status is
+    /// intentionally excluded so the KPI cards stay usable as status filters and don't zero
+    /// each other out when one group is selected. <paramref name="status"/> resolves to a
+    /// GROUP KEY (DRAFT / IN_REVIEW / EDITING / APPROVED / REJECTED); single-status names from
+    /// the old dropdown (e.g. "draft", "rejected") happen to match the group keys via the
+    /// case-insensitive lookup. Each item's <c>budgetRef</c> is the real REQUEST_CODE when
+    /// present, else a synthetic label for legacy rows; <c>detailKey</c> is the same
+    /// REQUEST_CODE-or-GUID routing key resolved server-side via ResolveBudgetRefQuery.
+    /// </summary>
     [HttpGet]
     public async Task<IActionResult> Get(
         [FromQuery] string?  type,
@@ -55,16 +75,10 @@ public sealed class BudgetRequestApiController : ControllerBase
 
         var results = await _med.Send(new GetBudgetRequestsQuery(budgetType, year, keyword, departmentMapId), ct);
 
-        // KPI summary reflects the current non-status filters (department / fiscal year /
-        // type / keyword). Status is intentionally excluded so the cards stay usable as
-        // status filters and don't zero each other out when one group is selected.
         var kpi = BudgetKpiCalculator.Compute(results);
 
         IEnumerable<Budget.Tips.Domain.ValueObjects.Budget.BudgetRequestVm> filtered = results;
 
-        // Resolve `status` as a GROUP KEY (DRAFT / IN_REVIEW / EDITING / APPROVED / REJECTED).
-        // Single-status names from the old dropdown (e.g. "draft", "rejected") happen to
-        // match the group keys — case-insensitive lookup keeps them working.
         var statuses = BudgetStatusGroup.Resolve(status);
         if (statuses.Count > 0)
             filtered = filtered.Where(r => statuses.Contains(r.Status));
@@ -76,12 +90,9 @@ public sealed class BudgetRequestApiController : ControllerBase
             .Select(r => new
             {
                 id         = r.Id,
-                // Display the real REQUEST_CODE when present; legacy rows keep the synthetic label.
                 budgetRef  = string.IsNullOrEmpty(r.RequestCode)
                                  ? $"{r.Type}-{r.FiscalYear}-{r.Id.ToString("N")[..8].ToUpper()}"
                                  : r.RequestCode,
-                // Detail-link route key: REQUEST_CODE if available, else the GUID
-                // (both resolve via ResolveBudgetRefQuery on the server).
                 detailKey  = string.IsNullOrEmpty(r.RequestCode) ? r.Id.ToString() : r.RequestCode,
                 title      = r.Title,
                 center     = r.Center,
@@ -99,8 +110,6 @@ public sealed class BudgetRequestApiController : ControllerBase
             page,
             pageSize,
             items,
-            // Status-breakdown counts for the dept/year/type/keyword-scoped set
-            // (computed before the status filter) — drives the KPI cards.
             summary = new
             {
                 total    = kpi.Total,
@@ -117,8 +126,10 @@ public sealed class BudgetRequestApiController : ControllerBase
     /// Project-centric overview rows for the selected fiscal year: every project (+ per-dept
     /// BAU) for the FY and earlier years, merged with whether a request exists for the selected
     /// FY. Scope is resolved server-side from the effective role: Drafter → their own
-    /// ROLEDEPT-assigned department(s) only; Reviewer/Admin → all departments. Never trust a
-    /// client-sent role/dept.
+    /// ROLEDEPT-assigned department(s) only; Reviewer/Admin → all departments (null = no
+    /// restriction). Never trust a client-sent role/dept. The <paramref name="departmentMapId"/>
+    /// filter narrows WITHIN that role scope — a selection outside the scope returns no rows
+    /// rather than falling back to the full scope.
     /// </summary>
     [HttpGet("/api/budget/overview")]
     public async Task<IActionResult> Overview(
@@ -134,14 +145,12 @@ public sealed class BudgetRequestApiController : ControllerBase
         if (!year.HasValue || year.Value < 2000 || year.Value > 2100)
             return BadRequest("year is required (Christian Era year, e.g. 2027).");
 
-        // Role scope: Drafter → their ROLEDEPT-assigned department(s) only; Reviewer/Admin → all (null).
         var tm = _testMode.Current;
         IReadOnlyList<long>? roleScope =
             tm.Role == TestRole.Drafter
                 ? (tm.DepartmentMapIds ?? Array.Empty<long>())
                 : null;
 
-        // The Department filter narrows WITHIN the role scope (an out-of-scope pick → nothing).
         IReadOnlyList<long>? scope;
         if (departmentMapId.HasValue)
             scope = (roleScope is null || roleScope.Contains(departmentMapId.Value))
@@ -165,6 +174,7 @@ public sealed class BudgetRequestApiController : ControllerBase
                 draft    = result.Summary.Draft,
                 inReview = result.Summary.InReview,
                 editing  = result.Summary.Editing,
+                revise   = result.Summary.Revise,
                 approved = result.Summary.Approved,
                 rejected = result.Summary.Rejected,
                 waiting  = result.Summary.Waiting,
@@ -172,15 +182,29 @@ public sealed class BudgetRequestApiController : ControllerBase
         });
     }
 
+    #endregion
+
+    #region Legacy Stub
+
     [HttpPost("{id:guid}/send")]
     public async Task<IActionResult> Send(Guid id, CancellationToken ct)
         => (await _med.Send(new SendForApprovalCommand(id), ct)) ? Ok() : NotFound();
+
+    #endregion
     
+    #region Bulk Submit
+
     /// <summary>
     /// Bulk-submit the current drafter's department budgets to "To Account" (Pending) for one
     /// fiscal year. mode "draft" → all Draft (Send to Account); "editing" → all Editing
     /// (Update to Account). Department + identity are resolved server-side from the effective
-    /// role; the client only chooses year + mode. Drafter-only.
+    /// role; the client only chooses year + mode. (Identity resolves to the AD SamAccountName
+    /// and is never taken from the client.) Only a drafter with at least one
+    /// ROLEDEPT-assigned department may call this. A single-department drafter always targets
+    /// that one department (matches legacy behavior); a multi-department drafter must pass an
+    /// unambiguous, explicitly-selected DepartmentMapId in the request body, since the command
+    /// submits exactly one department per call — "All" in the Overview filter is not a valid
+    /// target here.
     /// </summary>
     [HttpPost("/api/budget/send-to-account")]
     public async Task<IActionResult> SendToAccount(
@@ -190,15 +214,10 @@ public sealed class BudgetRequestApiController : ControllerBase
         if (body is null || body.Year < 2000 || body.Year > 2100)
             return BadRequest("year is required (Christian Era year, e.g. 2027).");
 
-        // Only a drafter (with at least one ROLEDEPT-assigned department) may bulk-send.
         var tm = _testMode.Current;
         if (tm.Role != TestRole.Drafter || tm.DepartmentMapIds is not { Count: > 0 } allowedMapIds)
             return BadRequest("Only a drafter with a department can send budgets to account.");
 
-        // Single-department drafter: always that one department (matches legacy behavior).
-        // Multi-department drafter: SendToAccountCommand submits exactly one department per
-        // call, so an unambiguous, explicitly-selected department is required — "All" in the
-        // Overview filter is not a valid target here.
         long targetMapId;
         if (allowedMapIds.Count == 1)
         {
@@ -216,7 +235,6 @@ public sealed class BudgetRequestApiController : ControllerBase
         var mode = string.Equals(body.Mode, "editing", StringComparison.OrdinalIgnoreCase)
             ? "editing" : "draft";
 
-        // ActionBy — server-resolved (AD SamAccountName), never the client.
         var user     = await _user.GetCurrentAsync(ct);
         var actionBy = user?.EmployeeId;
         if (string.IsNullOrWhiteSpace(actionBy)) actionBy = User?.Identity?.Name;
@@ -228,15 +246,20 @@ public sealed class BudgetRequestApiController : ControllerBase
         return Ok(new { submitted = result.Submitted, mode });
     }
 
+    #endregion
+
+    #region Wizard Data
+
     /// <summary>
     /// Returns the three result sets for the wizard Step 2 grid
     /// (main account×month data, brain/contract panel, asset panel).
     /// </summary>
+    /// <param name="periodYear">Christian Era year, e.g. 2026; required.</param>
     [HttpGet("/api/budget/wizard/detail")]
     public async Task<IActionResult> GetWizardDetail(
         [FromQuery] long    mapId,
         [FromQuery] string? projectCode,
-        [FromQuery] int?    periodYear,           // Christian Era, e.g. 2026; required
+        [FromQuery] int?    periodYear,
         CancellationToken   ct = default)
     {
         if (mapId <= 0)
@@ -251,11 +274,12 @@ public sealed class BudgetRequestApiController : ControllerBase
         return Ok(vm);
     }
 
+    /// <param name="periodYear">Christian Era year, e.g. 2026; required.</param>
     [HttpGet("/api/budget/projects")]
     public async Task<IActionResult> GetProjects(
         [FromQuery] long    mapId,
         [FromQuery] string? budgetType,
-        [FromQuery] int?    periodYear,           // Christian Era, e.g. 2026; required
+        [FromQuery] int?    periodYear,
         CancellationToken   ct = default)
     {
         if (mapId <= 0)
@@ -274,16 +298,25 @@ public sealed class BudgetRequestApiController : ControllerBase
         return Ok(result);
     }
 
+    #endregion
+
+    #region Save
+
     /// <summary>
     /// Save (Draft / Editing) or submit (Pending) a budget request from the wizard,
     /// upserting the REQUEST_DETAIL staging rows. Edit flow passes an explicit
     /// RequestId; Create flow find-or-creates the header by
     /// (MapId, FiscalYear, BudgetType, ProjectCode). CreatedBy is resolved server-side
-    /// — a client-sent user is never trusted.
+    /// (AD SamAccountName) — a client-sent user is never trusted.
     /// Status values: "Draft" (Create wizard, initial save / autosave), "Editing"
     /// (Edit wizard autosave / Save-as-Draft — the row already exists and may be in
     /// Pending/Revise/Editing/Fail, so we must not downgrade it to Draft), "Pending"
     /// (submit for review).
+    /// If the upsert target didn't already resolve a GUID (e.g. a fresh create), a follow-up
+    /// lookup resolves one for the client redirect, since the save command itself only
+    /// returns the numeric REQUEST_ID. The response's requestCode is the human-readable ref
+    /// (may be null for legacy rows); the wizard redirects to
+    /// Budget/Detail/{requestCode ?? requestGuid}, and both resolve server-side.
     /// </summary>
     [HttpPost("save")]
     public async Task<IActionResult> Save(
@@ -311,13 +344,11 @@ public sealed class BudgetRequestApiController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { error = "คุณไม่มีสิทธิ์บันทึกงบประมาณของแผนกอื่น" });
 
-        // CreatedBy — server-resolved (AD SamAccountName), never the client.
         var user      = await _user.GetCurrentAsync(ct);
         var createdBy = user?.EmployeeId;
         if (string.IsNullOrWhiteSpace(createdBy)) createdBy = User?.Identity?.Name;
         if (string.IsNullOrWhiteSpace(createdBy)) createdBy = "system";
 
-        // Resolve upsert target: Edit flow passes RequestId; Create flow find-or-creates.
         long    requestId   = dto.RequestId ?? 0;
         string? requestGuid = null;
         string? requestCode = null;
@@ -355,7 +386,8 @@ public sealed class BudgetRequestApiController : ControllerBase
                 TotalForecast: dto.TotalForecast,
                 Status:        status,
                 CreatedBy:     createdBy,
-                Lines:         lines), ct);
+                Lines:         lines,
+                IsAutosave:    dto.IsAutosave), ct);
         }
         catch (DuplicateRequestException dup)
         {
@@ -367,9 +399,6 @@ public sealed class BudgetRequestApiController : ControllerBase
             });
         }
 
-        // Resolve the request GUID for the client redirect: the command returns the
-        // numeric REQUEST_ID, but the record now exists, so a key lookup yields its
-        // GUID (covers fresh creates and the Edit flow, where it wasn't looked up).
         if (string.IsNullOrEmpty(requestGuid))
         {
             var saved = await _med.Send(
@@ -381,53 +410,8 @@ public sealed class BudgetRequestApiController : ControllerBase
             }
         }
 
-        // requestCode is the human-readable ref (may be null for legacy rows). The wizard
-        // redirects to Budget/Detail/{requestCode ?? requestGuid}; both resolve server-side.
         return Ok(new { requestId = savedId, status, requestGuid, requestCode });
     }
-}
 
-// ── Wizard save DTOs (bound from the POST body; camelCase JSON → these props) ──
-public sealed class SaveBudgetRequestDto
-{
-    public long?   RequestId     { get; set; }   // Edit flow; null/0 = find-or-create
-    public long    MapId         { get; set; }
-    public int     FiscalYear    { get; set; }
-    public string? BudgetType    { get; set; }    // "BAU" | "Project"
-    public string? ProjectCode   { get; set; }
-    public string? Notes         { get; set; }
-    public decimal TotalBudget   { get; set; }
-    public decimal TotalForecast { get; set; }
-    public string? Status        { get; set; }    // "Draft" | "Editing" | "Pending"
-    public List<SaveBudgetLineDto>? Lines { get; set; }
-}
-
-public sealed class SaveBudgetLineDto
-{
-    public string  AccountCode    { get; set; } = string.Empty;
-    public int     PeriodMonth    { get; set; }   // 1–12
-    public int     ForecastType   { get; set; }   // 0=Forecast / 1,2,3=Budget FY/FY+1/FY+2
-    public decimal ForecastAmount { get; set; }
-    public string? ItemName       { get; set; }   // null = aggregated OPEX
-    public string? ContractType   { get; set; }   // brain lines only; null for OPEX/asset
-    public int     ItemSeq        { get; set; }   // per-item running number (asset/brain); 0 = OPEX
-    public int     Qty            { get; set; } = 1;   // sub-row qty (asset/brain); 0 → DBNull (legacy = 1)
-    public int?    DurationY      { get; set; }        // asset lifespan years; null for brain/OPEX/legacy
-    public string? GoLiveDate     { get; set; }        // asset lifespan years; null for brain/OPEX/legacy
-
-    
-}
-
-// ── Bulk "Send/Update to Account" (drafter) — body for POST /api/budget/send-to-account ──
-public sealed class SendToAccountDto
-{
-    public int    Year { get; set; }              // Christian Era, e.g. 2027
-    public string Mode { get; set; } = "draft";   // "draft" | "editing"
-
-    /// <summary>
-    /// Required when the drafter holds ROLEDEPT permission for more than one department —
-    /// the currently selected Overview filter dept. Ignored (and defaulted from the
-    /// drafter's single allowed MAP_ID) when they only have one department.
-    /// </summary>
-    public long? DepartmentMapId { get; set; }
+    #endregion
 }

@@ -10,18 +10,21 @@ namespace Budget.Tips.Presentation.DependencyInjection;
 
 public static class WebServiceRegistration
 {
+    /// <summary>
+    /// <c>IEditLockService</c> is registered as a singleton — it must survive across requests
+    /// for the lock to serialize concurrent editors (single-IIS-instance only; see
+    /// InMemoryEditLockService's class doc for details).
+    /// </summary>
     public static IServiceCollection AddWebAppServices(this IServiceCollection services)
     {
         services.AddApplication();
-        services.AddInfrastructure(); // เรียกของ Infra ภายในจุดเดียวนี้
+        services.AddInfrastructure();
 
         services.AddHttpContextAccessor();
 
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<ITestModeService, CookieTestModeService>();
         services.AddSingleton<IMenuProvider, DefaultMenuProvider>();
-        // Singleton — must survive across requests for the lock to serialize concurrent
-        // editors (single-IIS-instance only, see InMemoryEditLockService's class doc).
         services.AddSingleton<IEditLockService, InMemoryEditLockService>();
 
         services.AddSingleton<IBudgetAccountVisibilityService>(sp =>

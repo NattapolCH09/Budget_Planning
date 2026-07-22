@@ -38,7 +38,6 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         _appLogger = appLogger;
     }
 
-    // ── GetByIdAsync ─────────────────────────────────────────────
     public async Task<PreBudgetEntry?> GetByIdAsync(long preBudgetId, CancellationToken ct = default)
     {
         const string sql = @"
@@ -74,7 +73,6 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         }
     }
 
-    // ── GetByRequestIdAsync ──────────────────────────────────────
     public async Task<IReadOnlyList<PreBudgetEntry>> GetByRequestIdAsync(
         long requestId, CancellationToken ct = default)
     {
@@ -110,7 +108,6 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         }
     }
 
-    // ── AddAsync ─────────────────────────────────────────────────
     public async Task<long> AddAsync(
         PreBudgetEntry entry, string actionBy, CancellationToken ct = default)
     {
@@ -145,7 +142,6 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         using var con = new OracleConnection(_connStr);
         await con.OpenAsync(ct);
 
-        // Step A — resolve DepartmentCode from BUDGET_REQUEST
         string resolvedDept;
         {
             var sw = Stopwatch.StartNew();
@@ -221,7 +217,6 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         return newId;
     }
 
-    // ── UpdateAsync ──────────────────────────────────────────────
     public async Task UpdateAsync(
         PreBudgetEntry entry, string actionBy, CancellationToken ct = default)
     {
@@ -275,12 +270,13 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         _logger.LogInformation("Pre Budget updated — ID={Id}", entry.PreBudgetId);
     }
 
-    // ── DeleteAsync (soft) ───────────────────────────────────────
+    /// <summary>
+    /// Soft-delete: flips Status → Cancelled. The row stays in the table so the audit log
+    /// trigger retains a complete history.
+    /// </summary>
     public async Task DeleteAsync(
         long preBudgetId, string actionBy, CancellationToken ct = default)
     {
-        // Soft-delete: flip Status → Cancelled. The row stays in the table
-        // so the audit log trigger retains a complete history.
         const string sql = @"
             UPDATE BUDGET_SMARTREP_PRE_BUDGET
             SET    STATUS       = 'Cancelled',
@@ -315,20 +311,20 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         _logger.LogInformation("Pre Budget soft-deleted — ID={Id}", preBudgetId);
     }
 
-    // ── PromoteToAssetDetailAsync ────────────────────────────────
-    //
-    // Single transaction across two DML statements:
-    //   1. INSERT each Draft/Pending Pre Budget row into ASSETDETAIL
-    //   2. UPDATE the same Pre Budget rows → STATUS = 'Confirmed'
-    // If any INSERT fails (check constraint, FK, etc.) the entire promote
-    // rolls back so we never land in a half-promoted state where some
-    // ASSETDETAIL rows exist but their Pre Budget parents aren't marked
-    // Confirmed.
-    //
-    // ASSETDETAIL column mapping is the conservative subset (DEPARTMENT_CODE,
-    // ACCOUNT_CODE, PERIOD_YEAR, PERIOD_MONTH, FORECAST_AMOUNT) — DBA may need
-    // to add additional columns (e.g. ASSET_NAME, START_DATE) to the INSERT
-    // once they confirm what ASSETDETAIL expects from this new entry point.
+    /// <summary>
+    /// Single transaction across two DML statements: (1) INSERT each Draft/Pending Pre Budget
+    /// row into ASSETDETAIL, then (2) UPDATE the same Pre Budget rows → STATUS = 'Confirmed'.
+    /// </summary>
+    /// <remarks>
+    /// If any INSERT fails (check constraint, FK, etc.) the entire promote rolls back so we
+    /// never land in a half-promoted state where some ASSETDETAIL rows exist but their Pre
+    /// Budget parents aren't marked Confirmed.
+    /// <para/>
+    /// ASSETDETAIL column mapping is the conservative subset (DEPARTMENT_CODE, ACCOUNT_CODE,
+    /// PERIOD_YEAR, PERIOD_MONTH, FORECAST_AMOUNT) — DBA may need to add additional columns
+    /// (e.g. ASSET_NAME, START_DATE) to the INSERT once they confirm what ASSETDETAIL expects
+    /// from this new entry point.
+    /// </remarks>
     public async Task<int> PromoteToAssetDetailAsync(
         long requestId, string actionBy, CancellationToken ct = default)
     {
@@ -436,7 +432,6 @@ public sealed class OraclePreBudgetRepository : IPreBudgetRepository
         }
     }
 
-    // ── Row mapper ───────────────────────────────────────────────
     private static PreBudgetEntry MapRow(OracleDataReader rdr) => new()
     {
         PreBudgetId     = rdr.GetInt64(0),

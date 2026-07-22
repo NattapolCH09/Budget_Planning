@@ -15,13 +15,15 @@
         return fromDisplay || val;
     }
 
-    // ====== NEW: input mask สำหรับ altInput (dd/MM/yyyy, พ.ศ.) ======
+    /**
+     * input mask สำหรับ altInput (dd/MM/yyyy, พ.ศ.)
+     */
     const pad2 = n => String(n).padStart(2, "0");
     const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
     function daysInMonthCE(mm, yyyyCE) { return new Date(yyyyCE, mm, 0).getDate(); }
 
     function formatMask(raw) {
-        const digits = (raw || "").replace(/\D/g, "");       // เอาเฉพาะตัวเลข
+        const digits = (raw || "").replace(/\D/g, "");
         let d = digits.slice(0, 2);
         let m = digits.slice(2, 4);
         let y = digits.slice(4, 8);
@@ -32,7 +34,9 @@
         else if (m.length === 1 && +m >= 2) m = pad2(+m);
         if (y.length > 4) y = y.slice(0, 4);
 
-        // ถ้ามีเดือน+ปีครบแล้ว ให้ clamp วันตามจำนวนวันจริง
+        /**
+         * ถ้ามีเดือน+ปีครบแล้ว ให้ clamp วันตามจำนวนวันจริง
+         */
         if (d && m && y.length === 4) {
             const ce = DateEra.isBE(+y) ? DateEra.toCE(+y) : +y;
             d = pad2(clamp(+d, 1, daysInMonthCE(+m, ce)));
@@ -53,7 +57,9 @@
         ai.setAttribute("inputmode", "numeric");
         ai.setAttribute("maxlength", "10"); // dd/MM/yyyy
 
-        // กันการพิมพ์ตัวที่ไม่ใช่เลข (เราจะจัดการ '/' ให้อัตโนมัติเอง)
+        /**
+         * กันการพิมพ์ตัวที่ไม่ใช่เลข (เราจะจัดการ '/' ให้อัตโนมัติเอง)
+         */
         ai.addEventListener("keydown", (ev) => {
             const ok = ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "Tab", "Home", "End"].includes(ev.key);
             if (ok) return;
@@ -64,7 +70,9 @@
         ai.addEventListener("input", () => {
             const masked = formatMask(ai.value);
             ai.value = masked;
-            // ครบรูปแบบแล้ว → sync เข้า flatpickr (และ value จริงแบบ ISO)
+            /**
+             * ครบรูปแบบแล้ว → sync เข้า flatpickr (และ value จริงแบบ ISO)
+             */
             if (masked.length === 10) {
                 const iso = DateEra.parseDisplayToISO(masked);
                 if (iso) inst.setDate(iso, false); // ไม่ต้อง trigger change ซ้ำ ๆ
@@ -78,7 +86,6 @@
             if (iso) inst.setDate(iso, true); // อัปเดตจริงเมื่อออกจากช่อง
         });
     }
-    // ====== END NEW ======
 
     document.addEventListener('DOMContentLoaded', function () {
         if (typeof flatpickr === 'undefined') {
@@ -113,11 +120,15 @@
 })();
 
 
-// แปลงสตริงวันที่ให้เป็น dd/MM/yyyy (พ.ศ.)
+/**
+ * แปลงสตริงวันที่ให้เป็น dd/MM/yyyy (พ.ศ.)
+ */
 function fmtThaiBE(dateStr) {
     if (!dateStr) return "-";
 
-    // parser หลวมๆ รองรับ 3 รูปแบบหลัก
+    /**
+     * parser หลวมๆ รองรับ 3 รูปแบบหลัก
+     */
     const s = String(dateStr).trim();
     let m;
 

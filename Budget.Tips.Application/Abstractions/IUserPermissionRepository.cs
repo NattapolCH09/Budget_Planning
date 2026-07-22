@@ -64,6 +64,13 @@ public interface IUserPermissionRepository
     Task<IReadOnlyList<string>> GetReviewerEmailsAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Every active Admin's email, org-wide. Feeds BudgetMailNotifier's auto-CC of admins on
+    /// every workflow mail (Mail:CcAdmins, default on); never throws — returns empty
+    /// (including on ORA-00904) so a lookup failure can never block a send.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetAdminEmailsAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Every user assigned to a department — active USER rows with an active ROLEDEPT row
     /// mapping to this MAP_ID. Deliberately selects ONLY EMAIL (no ROLE filter) — Reviewers hold
     /// no ROLEDEPT rows (see GetReviewerEmailsAsync), so this is effectively the department's

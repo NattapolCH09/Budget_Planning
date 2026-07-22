@@ -15,13 +15,13 @@ public sealed class CancelBudgetRequestCommandHandler : IRequestHandler<CancelBu
 
     public CancelBudgetRequestCommandHandler(IBudgetDetailRepository repo) => _repo = repo;
 
+    /// <summary>Only Draft requests can be cancelled — Editing is intentionally excluded per spec.</summary>
     public async Task Handle(CancelBudgetRequestCommand cmd, CancellationToken ct)
     {
         var currentStatus = await _repo.GetStatusAsync(cmd.RequestId, ct);
         if (currentStatus is null)
             throw new InvalidOperationException($"Budget request {cmd.RequestId} not found.");
 
-        // Only Draft can be cancelled (Editing is intentionally excluded per spec)
         var currentEnum = BudgetRequestStatusOracle.FromDbString(currentStatus);
         if (currentEnum != BudgetStatus.Draft)
             throw new InvalidOperationException(

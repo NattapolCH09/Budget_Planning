@@ -35,7 +35,6 @@ public sealed class SystemHealthService : ISystemHealthService
 
     public async Task<SystemHealthVm> GetAsync(CancellationToken ct = default)
     {
-        // Run independent checks in parallel where possible.
         var oracleTask = CheckOracleAsync(ct);
         var adTask     = Task.Run(CheckAd, ct);
 
@@ -52,7 +51,7 @@ public sealed class SystemHealthService : ISystemHealthService
         };
     }
 
-    // ── Checks ───────────────────────────────────────────────────────────────
+    #region Checks
 
     private async Task<HealthCheckVm> CheckOracleAsync(CancellationToken ct)
     {
@@ -64,14 +63,16 @@ public sealed class SystemHealthService : ISystemHealthService
             ms >= 500 ? $"High latency: {ms}ms" : null);
     }
 
+    /// <summary>
+    /// Just constructing the context performs an LDAP bind. Accessing ConnectedServer
+    /// triggers the bind eagerly.
+    /// </summary>
     private HealthCheckVm CheckAd()
     {
         var sw = Stopwatch.StartNew();
         try
         {
             using var ctx = new PrincipalContext(ContextType.Domain);
-            // Just constructing the context performs an LDAP bind.
-            // Accessing ConnectedServer triggers the bind eagerly.
             _ = ctx.ConnectedServer;
             sw.Stop();
             return new HealthCheckVm(true, sw.ElapsedMilliseconds,
@@ -85,8 +86,9 @@ public sealed class SystemHealthService : ISystemHealthService
             return new HealthCheckVm(false, sw.ElapsedMilliseconds, "Down", ex.Message);
         }
     }
+    #endregion
 
-    // ── Snapshots ────────────────────────────────────────────────────────────
+    #region Snapshots
 
     private static ProcessMetricsVm SnapshotProcess()
     {
@@ -125,11 +127,14 @@ public sealed class SystemHealthService : ISystemHealthService
         }
     }
 
+    /// <summary>
+    /// CLAUDE.md §3: do not add Microsoft.Extensions.Hosting to Infrastructure. Reads the
+    /// standard ASP.NET Core env var directly instead.
+    /// </summary>
     private static AppInfoVm SnapshotApp() => new(
-        // CLAUDE.md §3: do not add Microsoft.Extensions.Hosting to Infrastructure.
-        // Read the standard ASP.NET Core env var directly.
         EnvironmentName: Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production",
         MachineName:     Environment.MachineName,
         Version:         Assembly.GetEntryAssembly()?.GetName().Version?.ToString(),
         ServerTimeUtc:   DateTime.UtcNow);
+    #endregion
 }

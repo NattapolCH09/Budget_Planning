@@ -12,7 +12,7 @@ public sealed class DepartmentsController : Controller
 
     public DepartmentsController(ISender sender) => _sender = sender;
 
-    // ── Razor views ───────────────────────────────────────────────────────────
+    #region Razor Views
 
     [HttpGet("/Settings/Departments")]
     public IActionResult Index() => View();
@@ -25,7 +25,9 @@ public sealed class DepartmentsController : Controller
         return View(vm);
     }
 
-    // ── JSON API: read ────────────────────────────────────────────────────────
+    #endregion
+
+    #region JSON API - Read
 
     /// <summary>Full list — used by the Index page table.</summary>
     [HttpGet("/api/departments")]
@@ -51,7 +53,9 @@ public sealed class DepartmentsController : Controller
         return Ok(result);
     }
 
-    // ── JSON API: write ───────────────────────────────────────────────────────
+    #endregion
+
+    #region JSON API - Write
 
     /// <summary>Case A — Create a brand-new department group + first DEPT_CODE.</summary>
     [HttpPost("/api/departments")]
@@ -100,8 +104,14 @@ public sealed class DepartmentsController : Controller
         catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
-    // ── Form POST: Reassign DEPT_CODE ─────────────────────────────────────────
+    #endregion
 
+    #region Form POST Actions
+
+    /// <summary>
+    /// Redirects to the TARGET group's detail page (not the source) so the user sees the
+    /// moved DEPT_CODE in its new home.
+    /// </summary>
     [HttpPost("/Settings/ReassignDeptCode")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ReassignDeptCode(
@@ -117,11 +127,8 @@ public sealed class DepartmentsController : Controller
         {
             TempData["Error"] = ex.Message;
         }
-        // Redirect to the TARGET group's detail page so the user sees the moved code.
         return RedirectToAction(nameof(Detail), new { mapId = targetMapId });
     }
-
-    // ── Form POST: Edit DEPT_CODE row ────────────────────────────────────────
 
     [HttpPost("/Settings/EditDeptCode")]
     [ValidateAntiForgeryToken]
@@ -132,7 +139,6 @@ public sealed class DepartmentsController : Controller
     {
         var updatedBy = User.Identity?.Name ?? "system";
 
-        // Parse dates submitted by HTML date inputs (yyyy-MM-dd)
         if (!DateTime.TryParseExact(effectiveStart, "yyyy-MM-dd",
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedStart))
         {
@@ -140,7 +146,7 @@ public sealed class DepartmentsController : Controller
             return RedirectToAction(nameof(Detail), new { mapId });
         }
 
-        // Treat blank or unreachably-large end date as "no end date" → 9999-12-31
+        // Blank or unreachably-large end date is treated as "no end date" → 9999-12-31 sentinel.
         DateTime parsedEnd;
         if (string.IsNullOrWhiteSpace(effectiveEnd) ||
             !DateTime.TryParseExact(effectiveEnd, "yyyy-MM-dd",
@@ -161,8 +167,6 @@ public sealed class DepartmentsController : Controller
         return RedirectToAction(nameof(Detail), new { mapId });
     }
 
-    // ── Form POST: Set primary DEPT_CODE ─────────────────────────────────────
-
     [HttpPost("/Settings/SetPrimaryDeptCode")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SetPrimaryDeptCode(
@@ -180,8 +184,6 @@ public sealed class DepartmentsController : Controller
         }
         return RedirectToAction(nameof(Detail), new { mapId });
     }
-
-    // ── Form POST: Toggle CURRENT_FLAG on a single DTL row ───────────────────
 
     [HttpPost("/Settings/SetDeptCodeActive")]
     [ValidateAntiForgeryToken]
@@ -201,8 +203,6 @@ public sealed class DepartmentsController : Controller
         return RedirectToAction(nameof(Detail), new { mapId });
     }
 
-    // ── Form POST: Toggle IS_ACTIVE ───────────────────────────────────────────
-
     [HttpPost("/Settings/SetDepartmentActive")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SetDepartmentActive(
@@ -221,9 +221,13 @@ public sealed class DepartmentsController : Controller
         return RedirectToAction(nameof(Detail), new { mapId });
     }
 
-    // ── Request body records ──────────────────────────────────────────────────
+    #endregion
+
+    #region Request Body Records
 
     public sealed record CreateDeptRequest(string MapName, string DeptCode);
     public sealed record AddCodeRequest(string DeptCode, string MapName);
     public sealed record EditNameRequest(string MapName);
+
+    #endregion
 }

@@ -1,4 +1,4 @@
-/* dept-detail.js — Department Management detail page
+/** dept-detail.js — Department Management detail page
  * Handles:
  *   • "Add Dept Code" modal  (POST /api/departments/{id}/codes)
  *   • "Edit DTL row" modal   (form POST /Settings/EditDeptCode)
@@ -99,7 +99,7 @@
         elBtnSaveAdd.textContent = 'กำลังบันทึก…';
 
         try {
-            const resp = await fetch(window.apiUrl(`api/departments/${mapId}/codes`), {
+            const resp = await fetch(btApi.departments.addCode(mapId), {
                 method: 'POST',
                 headers: {
                     'Content-Type':    'application/json',
@@ -156,7 +156,6 @@
     async function openReassign(dtlId, deptCode) {
         clearReassignErrors();
 
-        // Populate the hidden field and the modal title label
         elReassignDtlId.value       = dtlId;
         elReassignCodeLabel.textContent = deptCode;
 
@@ -168,7 +167,7 @@
         // Fetch active departments (cache after first load)
         if (!reassignLoaded) {
             try {
-                const resp = await fetch(window.apiUrl('Settings/GetActiveDepartments'), {
+                const resp = await fetch(btApi.departments.activeList(), {
                     headers: { 'X-Requested-With': 'XMLHttpRequest' }
                 });
                 if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -219,7 +218,7 @@
         return true;
     }
 
-    // Simple HTML escape for option labels (dept names from server)
+    /** Simple HTML escape for option labels (dept names from server). */
     function escHtml(str) {
         return str
             .replace(/&/g, '&amp;')
@@ -300,4 +299,62 @@
     } else {
         init();
     }
+})();
+
+/** Delegated handler for per-DTL-row "ปิดใช้งานรหัส" buttons. */
+(function () {
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.btn-deactivate-dtl');
+        if (!btn || btn.disabled) return;
+        var dtlId    = btn.dataset.dtlId;
+        var deptCode = btn.dataset.deptCode;
+        Swal.fire({
+            title: 'ปิดใช้งานรหัส?',
+            html:  'รหัส <strong>' + deptCode + '</strong> จะถูกปิดใช้งาน<br>' +
+                   '<span style="color:#64748b;font-size:.88rem">' +
+                   'แถวประวัติยังคงอยู่ในระบบ และสามารถเปิดใช้งานใหม่ได้ในภายหลัง</span>',
+            icon:  'warning',
+            iconColor: '#f59e0b',
+            showCancelButton:   true,
+            confirmButtonColor: '#dc2626',
+            cancelButtonColor:  '#64748b',
+            confirmButtonText:  'ปิดใช้งาน',
+            cancelButtonText:   'ยกเลิก',
+            reverseButtons: true,
+            focusCancel:    true
+        }).then(function (result) {
+            if (result.isConfirmed) {
+                document.getElementById('frmDeactivateDtl-' + dtlId).submit();
+            }
+        });
+    });
+})();
+
+(function () {
+    var btnDeactivate = document.getElementById('btnDeactivate');
+    if (!btnDeactivate) return;   // page is in "inactive" state — button not rendered
+
+    var mapName = window.deptMapName;
+
+    btnDeactivate.addEventListener('click', function () {
+        Swal.fire({
+            title: 'ปิดใช้งานแผนก?',
+            html:  'แผนก <strong>' + mapName + '</strong> จะถูกปิดใช้งาน<br>' +
+                   '<span style="color:#64748b;font-size:.88rem">' +
+                   'รหัสแผนกและประวัติทั้งหมดยังคงอยู่ในระบบ</span>',
+            icon:  'warning',
+            iconColor: '#f59e0b',
+            showCancelButton:  true,
+            confirmButtonColor: '#dc2626',
+            cancelButtonColor:  '#64748b',
+            confirmButtonText:  '<i class="fa-solid fa-ban"></i> ปิดใช้งาน',
+            cancelButtonText:   'ยกเลิก',
+            reverseButtons: true,
+            focusCancel:    true
+        }).then(function (result) {
+            if (result.isConfirmed) {
+                document.getElementById('frmDeactivate').submit();
+            }
+        });
+    });
 })();

@@ -8,7 +8,9 @@ namespace Budget.Tips.Infrastructure.Logging;
 
 public sealed class AppLogger : IAppLogger
 {
-    // Keeps a stray large context object from flooding the log sink (CLAUDE.md: truncate with a marker).
+    /// <summary>
+    /// Keeps a stray large context object from flooding the log sink (CLAUDE.md: truncate with a marker).
+    /// </summary>
     private const int MaxFormattedLength = 2000;
     private static readonly JsonSerializerOptions SerializerOptions = new();
 
@@ -54,8 +56,10 @@ public sealed class AppLogger : IAppLogger
             method, path, statusCode, user ?? "(anonymous)", Elapsed(elapsed));
     }
 
-    // String+args overload (not the raw-state one) so the console formatter's scope ToString()
-    // renders "CorrelationId:xyz" instead of a bare type name.
+    /// <summary>
+    /// String+args overload (not the raw-state one) so the console formatter's scope ToString()
+    /// renders "CorrelationId:xyz" instead of a bare type name.
+    /// </summary>
     private IDisposable? BeginCorrelationScope() =>
         _logger.BeginScope("CorrelationId:{CorrelationId}", CorrelationContext.Current ?? "-");
 

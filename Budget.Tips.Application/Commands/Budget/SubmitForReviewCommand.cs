@@ -19,13 +19,13 @@ public sealed class SubmitForReviewCommandHandler : IRequestHandler<SubmitForRev
         _notifier = notifier;
     }
 
+    /// <summary>Allows submit from Draft, Fail (rejected), Editing (reviewer opened for edits), and legacy Rejected.</summary>
     public async Task Handle(SubmitForReviewCommand cmd, CancellationToken ct)
     {
         var currentStatus = await _repo.GetStatusAsync(cmd.RequestId, ct);
         if (currentStatus is null)
             throw new InvalidOperationException($"Budget request {cmd.RequestId} not found.");
 
-        // Allow submit from Draft, Fail (rejected), Editing (reviewer opened for edits), and legacy Rejected
         var allowed = new[] { "Draft", "Fail", "Editing", "Rejected" };
         if (!allowed.Contains(currentStatus, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException(

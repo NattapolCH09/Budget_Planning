@@ -8,27 +8,12 @@ public sealed class DefaultMenuProvider : IMenuProvider
     {
         var items = new List<MenuItem>
     {
-        // ===== MAIN =====
         new(
             Title: "Dashboard",
             Path: "/",
             Icon: "fa-solid fa-gauge",
             Section: "เมนูหลัก"
         ),
-
-        // ===== BUDGET =====
-        //new(
-        //    Title: "จัดการงบประมาณ",
-        //    Path: "/Budget",
-        //    Icon: "fa-solid fa-wallet",
-        //    Section: "งบประมาณ"
-        //),
-
-        //new(
-        //    Title: "จัดการงบประมาณ_1",
-        //    Path: "/Budget_1",
-        //    Icon: "fa-solid fa-wallet"
-        //),
 
         new(
             Title: "จัดการงบประมาณ",
@@ -37,7 +22,6 @@ public sealed class DefaultMenuProvider : IMenuProvider
             HasDividerAfter: true
         ),
 
-        // ===== REPORT =====
         new(
             Title: "สร้างรายงาน",
             Path: "/Report",
@@ -46,7 +30,6 @@ public sealed class DefaultMenuProvider : IMenuProvider
             VisibilityGroup: "reports"
         ),
 
-        // ===== SYSTEM =====
         new(
             Title: "จัดการระบบ",
             Path: "/Settings",

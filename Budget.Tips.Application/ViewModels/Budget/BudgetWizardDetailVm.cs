@@ -1,9 +1,9 @@
 namespace Budget.Tips.Application.ViewModels.Budget;
 
-// ── Top-level wrapper ──────────────────────────────────────────────────────
-// Property names are lowerCamelCase so System.Text.Json serialises them
-// as-is and wizard.js can read r.accountCode, r.f0, etc. directly.
-
+/// <summary>
+/// Top-level wrapper. Property names are lowerCamelCase so System.Text.Json serialises them
+/// as-is and wizard.js can read r.accountCode, r.f0, etc. directly.
+/// </summary>
 public sealed class BudgetWizardDetailVm
 {
     public IReadOnlyList<MainRowVm>  Main  { get; init; } = Array.Empty<MainRowVm>();
@@ -21,7 +21,7 @@ public sealed class BudgetWizardDetailVm
     public bool    isBau           => budgetType == "BAU";
 }
 
-// ── Main grid — one row per account × month ────────────────────────────────
+/// <summary>Main grid — one row per account × month.</summary>
 public sealed class MainRowVm
 {
     public string  groupType      { get; init; } = "";
@@ -51,7 +51,7 @@ public sealed class MainRowVm
     public bool f3Inherited       { get; init; }
 }
 
-// ── Brain panel — CONTRACTDETAIL (account 60207001) ───────────────────────
+/// <summary>Brain panel — CONTRACTDETAIL (account 60207001).</summary>
 public sealed class BrainRowVm
 {
     public string    accountCode        { get; init; } = "";
@@ -69,7 +69,7 @@ public sealed class BrainRowVm
     public decimal   contractTotalValue { get; init; }
 }
 
-// ── Asset panel — ASSETDETAIL (6 fixed-asset accounts) ───────────────────
+/// <summary>Asset panel — ASSETDETAIL (6 fixed-asset accounts).</summary>
 public sealed class AssetRowVm
 {
     public string  accountCode    { get; init; } = "";

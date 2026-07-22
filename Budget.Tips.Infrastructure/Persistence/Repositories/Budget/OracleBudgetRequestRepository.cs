@@ -4,6 +4,7 @@ using Budget.Tips.Application.Commands.Budget;
 using Budget.Tips.Application.Exceptions;
 using Budget.Tips.Application.Models.Mail;
 using Budget.Tips.Application.ViewModels.Budget;
+using Budget.Tips.Domain.DTOs;
 using Budget.Tips.Domain.Entities.Budget;
 using Budget.Tips.Domain.Helpers;
 using Budget.Tips.Domain.ValueObjects.Budget;
@@ -29,7 +30,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         _appLogger = appLogger;
     }
 
-    // ── GetAsync ─────────────────────────────────────────────────────────────
     public async Task<IReadOnlyList<BudgetRequest>> GetAsync(
         BudgetRequestType? type, int? year, string? keyword,
         long? departmentMapId, CancellationToken ct)
@@ -106,7 +106,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         return list;
     }
 
-    // ── GetForOverviewAsync ──────────────────────────────────────────────────
     public async Task<IReadOnlyList<BudgetRequestOverviewRow>> GetForOverviewAsync(
         IReadOnlyList<long>? mapIds, int fiscalYear, CancellationToken ct)
     {
@@ -160,14 +159,29 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         return list;
     }
 
-    // ── CreateAsync ──────────────────────────────────────────────────────────
+    /// <summary>
+    /// Creates a new BUDGET_SMARTREP_BUDGET_REQUEST header + REQUEST_DETAIL lines in one
+    /// transaction.
+    /// </summary>
+    /// <remarks>
+    /// DEPT_CODE is needed for the detail lines AND for the REQUEST_CODE, so it is resolved
+    /// ALWAYS — even a header-only empty Draft still gets a code.
+    /// <para/>
+    /// The duplicate guard runs inside the transaction so the check and the subsequent INSERT
+    /// are atomic (closes the race window between API-level CheckBudgetExistsQuery and
+    /// CreateAsync). STATUS NOT IN ('Cancelled') mirrors CheckExistsAsync exactly.
+    /// <para/>
+    /// REQUEST_CODE = {DEPT}-{FY}-{PROJECT}-{NNNN} (NNNN runs per DEPT_CODE/FY/PROJECT, 4 digits).
+    /// Retries on a rare ORA-00001 from UX_BSREP_REQUEST_CODE (concurrent same-slot create).
+    /// <para/>
+    /// Zero-amount lines are excluded before the bulk INSERT of REQUEST_DETAIL. The initial
+    /// BUDGET_SMARTREP_REQ_HISTORY row records null → Draft/Pending.
+    /// </remarks>
     public async Task<long> CreateAsync(
         SaveBudgetRequestCommand cmd, CancellationToken ct)
     {
         var nonZeroLines = cmd.Lines.Where(l => l.ForecastAmount != 0).ToList();
 
-        // DEPT_CODE is needed for the detail lines AND for the REQUEST_CODE, so resolve
-        // it ALWAYS now — even a header-only empty Draft still gets a code.
         var deptCode = await ResolveDeptCodeAsync(cmd.MapId, cmd.FiscalYear, ct);
         if (string.IsNullOrEmpty(deptCode))
             throw new InvalidOperationException(
@@ -179,10 +193,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
 
         try
         {
-            // 0. Duplicate guard — must run inside the transaction so the check and the
-            //    subsequent INSERT are atomic (closes the race window between API-level
-            //    CheckBudgetExistsQuery and CreateAsync). STATUS NOT IN ('Cancelled')
-            //    mirrors CheckExistsAsync exactly.
             const string dupCheckSql = @"
                 SELECT REQUEST_ID, STATUS
                 FROM   BUDGET_SMARTREP_BUDGET_REQUEST
@@ -222,7 +232,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "SELECT BUDGET_REQUEST (dup check)", dupKeyParams, 0, dupSw.Elapsed);
             }
 
-            // 1. Get next REQUEST_ID from sequence
             long requestId;
             {
                 var seqSw = Stopwatch.StartNew();
@@ -233,9 +242,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "SELECT SEQ_BT_REQUEST.NEXTVAL", null, 1, seqSw.Elapsed);
             }
 
-            // 2. Generate REQUEST_CODE = {DEPT}-{FY}-{PROJECT}-{NNNN} (NNNN runs per
-            //    DEPT_CODE/FY/PROJECT, 4 digits) and INSERT the header. Retry on a rare
-            //    ORA-00001 from UX_BSREP_REQUEST_CODE (concurrent same-slot create).
             var projForCode = string.IsNullOrEmpty(cmd.ProjectCode) ? "BAU" : cmd.ProjectCode;
             var baseCode    = $"{deptCode}-{cmd.FiscalYear}-{projForCode}";
 
@@ -303,7 +309,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 }
             }
 
-            // 3. Bulk INSERT detail lines (zero-amount lines already excluded)
             const string insertLine = @"
                 INSERT INTO BUDGET_SMARTREP_REQUEST_DETAIL
                     (REQUEST_ID, DEPARTMENT_CODE, PROJECT_CODE, ACCOUNT_CODE,
@@ -345,7 +350,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
             _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "INSERT REQUEST_DETAIL (lines)",
                 new { requestId, lineCount = nonZeroLines.Count }, nonZeroLines.Count, lineSw.Elapsed);
 
-            // 4. Record initial history (null → Draft/Pending)
             await InsertHistoryAsync(con, trx, requestId, null, cmd.Status, cmd.CreatedBy, null, ct);
 
             trx.Commit();
@@ -363,14 +367,12 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── UpdateStatusAsync ────────────────────────────────────────────────────
     public async Task<bool> UpdateStatusAsync(
         long requestId, string status, string modifiedBy, CancellationToken ct)
     {
         using var con = new OracleConnection(_connStr);
         await con.OpenAsync(ct);
 
-        // Get current status to record FROM_STATUS
         string? fromStatus = null;
         {
             var qSw = Stopwatch.StartNew();
@@ -434,19 +436,20 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── SendForApprovalAsync ─────────────────────────────────────────────────
     public async Task<bool> SendForApprovalAsync(Guid id, CancellationToken ct)
     {
         _logger.LogWarning("SendForApprovalAsync called with Guid — not yet mapped to Oracle REQUEST_ID.");
         return await Task.FromResult(false);
     }
 
-    // ── CheckExistsAsync ─────────────────────────────────────────────────────
+    /// <summary>
+    /// Only Cancelled allows creating a new request — every other status blocks a duplicate
+    /// create (mirrored by the duplicate guard in <see cref="CreateAsync"/>).
+    /// </summary>
     public async Task<BudgetExistenceVm> CheckExistsAsync(
         long mapId, int fiscalYear, string budgetType, string? projectCode,
         CancellationToken ct)
     {
-        // Only Cancelled allows creating a new request — block on everything else.
         const string sql = @"
             SELECT REQUEST_ID, STATUS, REQUEST_CODE
             FROM (
@@ -502,7 +505,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── GetRequestIdByCodeAsync ───────────────────────────────────────────────
     public async Task<long?> GetRequestIdByCodeAsync(string requestCode, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(requestCode)) return null;
@@ -533,13 +535,16 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── SnapshotApprovedRequestAsync ──────────────────────────────────────────
-    // Copies the request's REQUEST_DETAIL lines into BUDGET_SMARTREP_REQ_DTL_APV
-    // (the approved-snapshot table the request-based Consol report reads).
-    // Replace-per-REQUEST_ID: any prior snapshot for this request is deleted first,
-    // so re-confirming overwrites it. CONTRACT_TYPE is snapshotted as NULL — that
-    // column does not exist on REQUEST_DETAIL; the report derives contract type from
-    // ITEM_NAME (mirroring the brain summary builder).
+    /// <summary>
+    /// Copies the request's REQUEST_DETAIL lines into BUDGET_SMARTREP_REQ_DTL_APV (the
+    /// approved-snapshot table the request-based Consol report reads).
+    /// </summary>
+    /// <remarks>
+    /// Replace-per-REQUEST_ID: any prior snapshot for this request is deleted first, so
+    /// re-confirming overwrites it. CONTRACT_TYPE is snapshotted as NULL — that column does not
+    /// exist on REQUEST_DETAIL; the report derives contract type from ITEM_NAME (mirroring the
+    /// brain summary builder).
+    /// </remarks>
     public async Task SnapshotApprovedRequestAsync(
         long requestId, string approvedBy, CancellationToken ct)
     {
@@ -592,7 +597,20 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── UpdateAsync ──────────────────────────────────────────────────────────
+    /// <summary>
+    /// Replaces a request's header + REQUEST_DETAIL lines in one transaction, recording a
+    /// line-level diff in history.
+    /// </summary>
+    /// <remarks>
+    /// DEPT_CODE resolution prefers the DEPT_CODE already recorded in the existing detail rows
+    /// (preserves historical mappings that may no longer be in VW_BUDGET_SR_DEP_CUR), falling
+    /// back to the current-year view only if no previous lines existed.
+    /// <para/>
+    /// Re-INSERT of non-zero lines is as-is: distinct ITEM_NAMEs in the same (account, month,
+    /// forecast-type) slot are allowed by the DBA unique index on NVL(ITEM_NAME,'#OPEX#'), so no
+    /// SUM-merge is needed (the old collapse workaround that double-counted distinct asset/brain
+    /// items has been removed).
+    /// </remarks>
     public async Task<long> UpdateAsync(
         SaveBudgetRequestCommand cmd, CancellationToken ct)
     {
@@ -602,20 +620,20 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         string? deptCode = null;
         if (nonZeroLines.Any())
         {
-            // For updates: prefer the DEPT_CODE already recorded in the existing detail rows
-            // (preserves historical mappings that may no longer be in VW_BUDGET_SR_DEP_CUR).
             deptCode = await GetExistingDeptCodeAsync(requestId, ct);
-            // Fall back to the current-year view if no previous lines existed
             if (string.IsNullOrEmpty(deptCode))
                 deptCode = await ResolveDeptCodeAsync(cmd.MapId, cmd.FiscalYear, ct);
             if (string.IsNullOrEmpty(deptCode))
             {
-                if (cmd.Status == "Draft")
+                // Only a Submit hard-fails on an unresolvable DEPT_CODE — draft/edit
+                // saves (explicit or autosave) degrade to header-only so the user's
+                // typing is never lost to a mapping-data gap.
+                if (cmd.IsAutosave || cmd.Status != "Pending")
                 {
                     _logger.LogWarning(
                         "Cannot resolve DEPT_CODE for MAP_ID={MapId}, year={Year} — " +
-                        "saving Draft header only (lines skipped)",
-                        cmd.MapId, cmd.FiscalYear);
+                        "saving header only (lines skipped, autosave={IsAutosave})",
+                        cmd.MapId, cmd.FiscalYear, cmd.IsAutosave);
                     nonZeroLines = new List<BudgetRequestLineDto>();
                 }
                 else
@@ -632,31 +650,79 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
 
         try
         {
-            // 1. UPDATE header
-            const string updateHeader = @"
+            // Real current status — the history FROM_STATUS must reflect the row as it
+            // is now, not whatever status the client happens to send (a Draft opened on
+            // the Edit page would otherwise record an invisible Draft→Editing jump as
+            // "Editing→Editing").
+            string? currentStatus = null;
+            using (var sCmd = new OracleCommand(
+                "SELECT STATUS FROM BUDGET_SMARTREP_BUDGET_REQUEST WHERE REQUEST_ID = :rid", con))
+            {
+                sCmd.Transaction = trx;
+                sCmd.BindByName  = true;
+                sCmd.Parameters.Add(":rid", OracleDbType.Int64).Value = requestId;
+                var raw = await sCmd.ExecuteScalarAsync(ct);
+                currentStatus = (raw is null or DBNull) ? null : raw.ToString();
+            }
+
+            // Status model (Waiting → Draft → Pending ⇄ Editing): a plain save NEVER
+            // changes STATUS — transitions come only from Submit (here, status='Pending')
+            // and from review actions (UpdateStatusAsync). So:
+            //   autosave           → data only (no STATUS, no REVISION_COUNT, no history)
+            //   explicit non-submit → data + REVISION_COUNT + history, STATUS unchanged
+            //   explicit submit     → full update: STATUS='Pending' + SUBMITTED_*
+            var isSubmit = !cmd.IsAutosave && cmd.Status == "Pending";
+
+            const string updateHeaderSubmit = @"
                 UPDATE BUDGET_SMARTREP_BUDGET_REQUEST
                 SET    BUDGET_TYPE     = :btype,
                        PROJECT_CODE    = :projCode,
-                       STATUS          = :status,
+                       STATUS          = 'Pending',
                        NOTES           = :notes,
                        TOTAL_BUDGET    = :totB,
                        TOTAL_FORECAST  = :totF,
                        LAST_MODIFIED_BY = :modBy,
                        LAST_MODIFIED_AT = SYSDATE,
                        REVISION_COUNT  = REVISION_COUNT + 1,
-                       SUBMITTED_BY    = CASE WHEN :status = 'Pending' THEN NVL(SUBMITTED_BY, :modBy)  ELSE SUBMITTED_BY END,
-                       SUBMITTED_AT    = CASE WHEN :status = 'Pending' THEN NVL(SUBMITTED_AT, SYSDATE) ELSE SUBMITTED_AT END
+                       SUBMITTED_BY    = NVL(SUBMITTED_BY, :modBy),
+                       SUBMITTED_AT    = NVL(SUBMITTED_AT, SYSDATE)
                 WHERE  REQUEST_ID = :rid";
 
+            const string updateHeaderKeepStatus = @"
+                UPDATE BUDGET_SMARTREP_BUDGET_REQUEST
+                SET    BUDGET_TYPE     = :btype,
+                       PROJECT_CODE    = :projCode,
+                       NOTES           = :notes,
+                       TOTAL_BUDGET    = :totB,
+                       TOTAL_FORECAST  = :totF,
+                       LAST_MODIFIED_BY = :modBy,
+                       LAST_MODIFIED_AT = SYSDATE,
+                       REVISION_COUNT  = REVISION_COUNT + 1
+                WHERE  REQUEST_ID = :rid";
+
+            const string updateHeaderAutosave = @"
+                UPDATE BUDGET_SMARTREP_BUDGET_REQUEST
+                SET    BUDGET_TYPE     = :btype,
+                       PROJECT_CODE    = :projCode,
+                       NOTES           = :notes,
+                       TOTAL_BUDGET    = :totB,
+                       TOTAL_FORECAST  = :totF,
+                       LAST_MODIFIED_BY = :modBy,
+                       LAST_MODIFIED_AT = SYSDATE
+                WHERE  REQUEST_ID = :rid";
+
+            var headerSql = cmd.IsAutosave ? updateHeaderAutosave
+                          : isSubmit       ? updateHeaderSubmit
+                          :                  updateHeaderKeepStatus;
+
             var headerSw = Stopwatch.StartNew();
-            using (var hCmd = new OracleCommand(updateHeader, con))
+            using (var hCmd = new OracleCommand(headerSql, con))
             {
                 hCmd.Transaction = trx;
                 hCmd.BindByName  = true;
                 hCmd.Parameters.Add(":btype",    OracleDbType.Varchar2).Value = cmd.BudgetType;
                 hCmd.Parameters.Add(":projCode", OracleDbType.Varchar2).Value =
                     (object?)cmd.ProjectCode ?? DBNull.Value;
-                hCmd.Parameters.Add(":status",   OracleDbType.Varchar2).Value = cmd.Status;
                 hCmd.Parameters.Add(":notes",    OracleDbType.Varchar2).Value =
                     (object?)cmd.Notes ?? DBNull.Value;
                 hCmd.Parameters.Add(":totB",     OracleDbType.Decimal).Value  = cmd.TotalBudget;
@@ -664,13 +730,19 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 hCmd.Parameters.Add(":modBy",    OracleDbType.Varchar2).Value = cmd.CreatedBy;
                 hCmd.Parameters.Add(":rid",      OracleDbType.Int64).Value    = requestId;
                 var headerRows = await hCmd.ExecuteNonQueryAsync(ct);
-                _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "UPDATE BUDGET_REQUEST (header)", new { requestId }, headerRows, headerSw.Elapsed);
+                _appLogger.DbCall(nameof(OracleBudgetRequestRepository),
+                    cmd.IsAutosave ? "UPDATE BUDGET_REQUEST (header, autosave)"
+                    : isSubmit     ? "UPDATE BUDGET_REQUEST (header, submit)"
+                    :                "UPDATE BUDGET_REQUEST (header, keep-status)",
+                    new { requestId }, headerRows, headerSw.Elapsed);
             }
 
-            // 1.5 Snapshot existing lines for diff (must run before DELETE)
-            var oldLines = await LoadDetailLinesAsync(con, trx, requestId, ct);
+            // Snapshot existing lines for the history diff — only explicit saves write
+            // history, so autosave skips the extra read.
+            var oldLines = cmd.IsAutosave
+                ? new List<(string AccCode, int Month, int ForecastType, decimal Amount, string? ItemName, string? ContractType, int ItemSeq)>()
+                : await LoadDetailLinesAsync(con, trx, requestId, ct);
 
-            // 2. DELETE existing detail lines
             var delSw = Stopwatch.StartNew();
             using (var dCmd = new OracleCommand(
                 "DELETE FROM BUDGET_SMARTREP_REQUEST_DETAIL WHERE REQUEST_ID = :rid", con))
@@ -682,11 +754,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "DELETE REQUEST_DETAIL", new { requestId }, delRows, delSw.Elapsed);
             }
 
-            // 3. Re-INSERT non-zero lines as-is. Distinct ITEM_NAMEs in the same
-            //    (account, month, forecast-type) slot are now allowed by the DBA
-            //    unique index on NVL(ITEM_NAME,'#OPEX#'), so no SUM-merge is needed
-            //    (the old collapse workaround that double-counted distinct asset/
-            //    brain items has been removed).
             const string insertLine = @"
                 INSERT INTO BUDGET_SMARTREP_REQUEST_DETAIL
                     (REQUEST_ID, DEPARTMENT_CODE, PROJECT_CODE, ACCOUNT_CODE,
@@ -727,15 +794,24 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
             _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "INSERT REQUEST_DETAIL (lines)",
                 new { requestId, lineCount = nonZeroLines.Count }, nonZeroLines.Count, lineSw.Elapsed);
 
-            // 4. Record history with line-level diff
-            var diffRemark = BuildDiffRemark(oldLines, nonZeroLines);
-            await InsertHistoryAsync(con, trx, requestId, cmd.Status, cmd.Status,
-                cmd.CreatedBy, diffRemark, ct);
+            // Only explicit user actions leave an audit trail; autosave ticks would
+            // flood REQ_HISTORY (one row per 3-second debounce) and destroy the
+            // REVISION_COUNT semantic — see the 21/07 incident data. TO_STATUS is the
+            // status the row actually has after this save: 'Pending' on submit,
+            // otherwise unchanged.
+            if (!cmd.IsAutosave)
+            {
+                var fromStatus = currentStatus ?? cmd.Status;
+                var toStatus   = isSubmit ? "Pending" : fromStatus;
+                var diffRemark = BuildDiffRemark(oldLines, nonZeroLines);
+                await InsertHistoryAsync(con, trx, requestId, fromStatus,
+                    toStatus, cmd.CreatedBy, diffRemark, ct);
+            }
 
             trx.Commit();
             _logger.LogInformation(
-                "Budget request {RequestId} updated by {ModifiedBy} (Lines={Lines})",
-                requestId, cmd.CreatedBy, nonZeroLines.Count);
+                "Budget request {RequestId} updated by {ModifiedBy} (Lines={Lines}, Autosave={IsAutosave})",
+                requestId, cmd.CreatedBy, nonZeroLines.Count, cmd.IsAutosave);
             return requestId;
         }
         catch (Exception ex)
@@ -746,7 +822,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── GetForEditAsync ──────────────────────────────────────────────────────
     public async Task<BudgetRequestEditVm?> GetForEditAsync(
         long requestId, CancellationToken ct)
     {
@@ -770,7 +845,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
 
         try
         {
-            // Load header
             var headerSw = Stopwatch.StartNew();
             using (var cmd = new OracleCommand(headerSql, con))
             {
@@ -797,8 +871,7 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "SELECT BUDGET_REQUEST (edit header)", new { requestId }, 1, headerSw.Elapsed);
             }
 
-            // Load lines
-            var lines = new List<Application.Commands.Budget.BudgetRequestLineDto>();
+            var lines = new List<BudgetRequestLineDto>();
             var linesSw = Stopwatch.StartNew();
             using (var cmd = new OracleCommand(linesSql, con))
             {
@@ -807,7 +880,7 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
                 using var rdr = await cmd.ExecuteReaderAsync(ct);
                 while (await rdr.ReadAsync(ct))
                 {
-                    lines.Add(new Application.Commands.Budget.BudgetRequestLineDto(
+                    lines.Add(new BudgetRequestLineDto(
                         AccountCode:    rdr.GetString(0),
                         PeriodMonth:    rdr.GetInt32(1),
                         ForecastType:   rdr.GetInt32(2),
@@ -833,15 +906,18 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── GetMailContextAsync ──────────────────────────────────────────────────
-    // Mirrors GetForEditAsync's header join (r JOIN DEPT_MAP d ON d.MAP_ID = r.MAP_ID for
-    // MAP_NAME) plus a scalar subquery to BUDGET_SMARTREP_PROJECT for PROJECT_NAME (the request
-    // header itself has no project-name column). TotalAmount = TOTAL_FORECAST: at SUBMIT /
-    // SEND_TO_UPDATE / REQ_REVISE the request is still pre-confirm, so TOTAL_FORECAST (the sum
-    // of forecast lines) is the meaningful "amount of this request" — TOTAL_BUDGET only becomes
-    // meaningful once approved. DetailKey mirrors GetBudgetOverviewHandler.BuildRow /
-    // OracleChecklistRepository.BuildChecklistRow's own precedence: REQUEST_CODE when present,
-    // else the BudgetIdEncoder GUID string.
+    /// <summary>
+    /// Mirrors GetForEditAsync's header join (r JOIN DEPT_MAP d ON d.MAP_ID = r.MAP_ID for
+    /// MAP_NAME) plus a scalar subquery to BUDGET_SMARTREP_PROJECT for PROJECT_NAME (the request
+    /// header itself has no project-name column).
+    /// </summary>
+    /// <remarks>
+    /// TotalAmount = TOTAL_FORECAST: at SUBMIT / SEND_TO_UPDATE / REQ_REVISE the request is still
+    /// pre-confirm, so TOTAL_FORECAST (the sum of forecast lines) is the meaningful "amount of
+    /// this request" — TOTAL_BUDGET only becomes meaningful once approved. DetailKey mirrors
+    /// GetBudgetOverviewHandler.BuildRow / OracleChecklistRepository.BuildChecklistRow's own
+    /// precedence: REQUEST_CODE when present, else the BudgetIdEncoder GUID string.
+    /// </remarks>
     public async Task<MailRequestContext?> GetMailContextAsync(long requestId, CancellationToken ct)
     {
         const string sql = @"
@@ -896,10 +972,8 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         }
     }
 
-    // ── Private helpers ──────────────────────────────────────────────────────
-    // Removed private ParseStatus — all callers use BudgetRequestStatusOracle.FromDbString.
+    #region Private helpers
 
-    // ── LoadDetailLinesAsync ─────────────────────────────────────────────────────
     /// <summary>Reads existing detail lines within the current transaction for diff computation.</summary>
     private async Task<List<(string AccCode, int Month, int ForecastType, decimal Amount, string? ItemName, string? ContractType, int ItemSeq)>>
         LoadDetailLinesAsync(
@@ -939,7 +1013,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         return result;
     }
 
-    // ── BuildDiffRemark ──────────────────────────────────────────────────────────
     /// <summary>
     /// Compares old DB lines vs new lines and returns a compact JSON diff string
     /// that fits in VARCHAR2(1000).
@@ -1006,7 +1079,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         s.Replace("\\", "\\\\").Replace("\"", "\\\"")
          .Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
 
-    // ── InsertHistoryAsync ───────────────────────────────────────────────────
     /// <summary>Write one row to BUDGET_SMARTREP_REQ_HISTORY within an existing transaction.</summary>
     private async Task InsertHistoryAsync(
         OracleConnection  con,
@@ -1037,6 +1109,12 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
         _appLogger.DbCall(nameof(OracleBudgetRequestRepository), "INSERT REQ_HISTORY", new { requestId, fromStatus, toStatus }, rows, sw.Elapsed);
     }
 
+    /// <summary>Resolves MAP_ID → active DEPT_CODE for a given fiscal year.</summary>
+    /// <remarks>
+    /// Pass 1: year-specific view VW_BUDGET_SR_DEP_CUR (preferred — matches historical year
+    /// data). Pass 2: falls back to BUDGET_SMARTREP_DEPT_MAP_DTL directly for the current active
+    /// DEPT_CODE for this MAP_ID (CURRENT_FLAG=1) when Pass 1 returns no row.
+    /// </remarks>
     private async Task<string?> ResolveDeptCodeAsync(long mapId, int year, CancellationToken ct)
     {
         using var con = new OracleConnection(_connStr);
@@ -1044,7 +1122,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
 
         var keyParams = new { mapId, year };
 
-        // ── Pass 1: year-specific view (preferred — matches historical year data) ──
         var sw1 = Stopwatch.StartNew();
         try
         {
@@ -1074,7 +1151,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
             "falling back to DEPT_MAP_DTL CURRENT_FLAG=1",
             mapId, year);
 
-        // ── Pass 2: DEPT_MAP_DTL direct — current active DEPT_CODE for this MAP_ID ──
         var sw2 = Stopwatch.StartNew();
         try
         {
@@ -1133,4 +1209,6 @@ public sealed class OracleBudgetRequestRepository : IBudgetRequestRepository
             throw;
         }
     }
+
+    #endregion
 }

@@ -6,6 +6,8 @@ namespace Budget.Tips.Application.ViewModels.Budget;
 /// endpoint returns. Dates are serialised as ISO yyyy-MM-dd so the
 /// &lt;input type="date"&gt; on the client can bind directly.
 /// </summary>
+/// <param name="StartDate">ISO yyyy-MM-dd.</param>
+/// <param name="EndDate">ISO yyyy-MM-dd.</param>
 public sealed record PreBudgetEntryVm(
     long    PreBudgetId,
     long    BudgetRequestId,
@@ -13,9 +15,9 @@ public sealed record PreBudgetEntryVm(
     string  AccountCode,
     string  AccountName,
     string  AssetName,
-    string  StartDate,        // ISO yyyy-MM-dd
+    string  StartDate,
     int     DurationYears,
-    string  EndDate,          // ISO yyyy-MM-dd
+    string  EndDate,
     int     PeriodYear,
     int     PeriodMonth,
     decimal Amount,

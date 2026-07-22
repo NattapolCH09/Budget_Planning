@@ -1,5 +1,4 @@
-﻿// src/Budget.Tips.Infrastructure/DependencyInjection/ServiceCollectionExtensions.cs
-using Budget.Tips.Application.Abstractions;
+﻿using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.Common;
 using Budget.Tips.Application.Services.Mail;
 using Budget.Tips.Infrastructure.Excel;
@@ -30,7 +29,6 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
-        //services.AddLogging(b => b.AddConsole());
         services.AddSingleton<IAppLogger, AppLogger>();
         services.AddPersistence();
         services.AddReportJobInfrastructure();
@@ -39,7 +37,7 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    // Persistence
+    #region Persistence
     public static IServiceCollection AddPersistence(this IServiceCollection services)
     {
         // InMemory: ใช้ Singleton เหมาะกับ demo/dev
@@ -67,7 +65,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IConsolBauRequestReportRepository, ConsolBauRequestReportRepository>();
         services.AddScoped<IConsolProjectRequestReportRepository, ConsolProjectRequestReportRepository>();
 
-        // Checklist report — per-department / per-request budget summary.
         services.AddScoped<IChecklistReportRepository, OracleChecklistRepository>();
 
         // Per-request Excel export (Budget Detail page "ดาวน์โหลดรายงาน").
@@ -78,23 +75,27 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+    #endregion
 
-    // Report job infrastructure — Singleton because job state must outlive a single HTTP request.
-    // To support multi-server deployments, replace InMemoryReportProgressReporter with a
-    // Redis- or database-backed implementation; the interfaces remain the same.
+    #region Report Job Infrastructure
+    /// <summary>
+    /// Report job infrastructure — Singleton because job state must outlive a single HTTP request.
+    /// To support multi-server deployments, replace InMemoryReportProgressReporter with a
+    /// Redis- or database-backed implementation; the interfaces remain the same.
+    /// </summary>
     public static IServiceCollection AddReportJobInfrastructure(this IServiceCollection services)
     {
         services.AddSingleton<IReportProgressReporter, InMemoryReportProgressReporter>();
         services.AddSingleton<IReportJobService, ReportJobService>();
         return services;
     }
+    #endregion
 
-    // service ที่ไม่ใช่ persistence
+    #region Domain Services
     public static IServiceCollection AddDomainServices(this IServiceCollection services)
     {
         services.AddScoped<IAdUserResolver, AdUserResolver>();
 
-        // User permissions — runtime read-side service + AD autocomplete search.
         services.AddScoped<IUserPermissionService, OracleUserPermissionService>();
 #pragma warning disable CA1416 // System.DirectoryServices.AccountManagement is Windows-only;
                                 // we deploy to IIS / Windows Server only.
@@ -104,13 +105,17 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+    #endregion
 
-    // Outbound email — safe when unconfigured (see SmtpEmailSender). MailOptions is resolved
-    // from IConfiguration via a factory so this method doesn't need its own IConfiguration
-    // parameter threaded through AddWebAppServices/Program.cs; manual key-by-key parsing (not
-    // .Bind()) matches this project's existing config-reading convention (e.g.
-    // OracleChecklistRepository's BudgetBaseline:FileIdMain parsing) and avoids depending on
-    // Microsoft.Extensions.Configuration.Binder, which isn't otherwise referenced here.
+    #region Mail Services
+    /// <summary>
+    /// Outbound email — safe when unconfigured (see SmtpEmailSender). MailOptions is resolved
+    /// from IConfiguration via a factory so this method doesn't need its own IConfiguration
+    /// parameter threaded through AddWebAppServices/Program.cs; manual key-by-key parsing (not
+    /// .Bind()) matches this project's existing config-reading convention (e.g.
+    /// OracleChecklistRepository's BudgetBaseline:FileIdMain parsing) and avoids depending on
+    /// Microsoft.Extensions.Configuration.Binder, which isn't otherwise referenced here.
+    /// </summary>
     public static IServiceCollection AddMailServices(this IServiceCollection services)
     {
         services.AddSingleton(sp =>
@@ -154,16 +159,17 @@ public static class ServiceCollectionExtensions
                 AppBaseUrl        = section["AppBaseUrl"] ?? "",
                 FallbackTo        = section["FallbackTo"] ?? "",
                 CcDepartmentUsers = ParseBool("CcDepartmentUsers", true),
+                CcAdmins          = ParseBool("CcAdmins", false),
+                AdminsOnly        = ParseBool("AdminsOnly", false),
             };
             return Options.Create(options);
         });
 
-        // Budget-workflow mail: templates + recipients (Oracle, read-only in this prompt) and
-        // the notifier that ties them together with IEmailSender.
         services.AddScoped<IMailTemplateRepository, OracleMailTemplateRepository>();
         services.AddScoped<IMailRecipientRepository, OracleMailRecipientRepository>();
         services.AddScoped<IBudgetMailNotifier, BudgetMailNotifier>();
 
         return services;
     }
+    #endregion
 }

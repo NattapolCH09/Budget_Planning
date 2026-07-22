@@ -18,6 +18,11 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
 
     public DeleteProjectCommandHandler(IProjectManagementRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// Locked once a SUBMITTED budget request (not Draft) references this project. A
+    /// Draft-only project is still deletable — DeleteProjectAsync cascades the Draft
+    /// request + its detail rows so no orphan is left behind.
+    /// </summary>
     public async Task Handle(DeleteProjectCommand cmd, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(cmd.ProjectCode))
@@ -27,9 +32,6 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
             throw new InvalidOperationException(
                 "'BAU' is a reserved system value and cannot be deleted.");
 
-        // Locked once a SUBMITTED budget request (not Draft) references this project. A
-        // Draft-only project is still deletable — DeleteProjectAsync cascades the Draft
-        // request + its detail rows so no orphan is left behind.
         if (await _repo.IsProjectInUseAsync(cmd.ProjectCode, ct))
             throw new InvalidOperationException("โปรเจกต์นี้ส่งงบประมาณแล้ว ลบไม่ได้");
 

@@ -1,29 +1,31 @@
 namespace Budget.Tips.Application.Queries.Dashboard;
 
-// ── Raw records returned from the Oracle repository ──────────────────────────
-
 /// <summary>One row from BUDGET_SMARTREP_BUDGET_REQUEST (joined to DEPT_MAP + PROJECT master).</summary>
+/// <param name="BudgetType">"BAU" | "Project".</param>
+/// <param name="TotalForecast">Y0 current-year forecast.</param>
 public sealed record DashRequestRow(
     long    RequestId,
     long    MapId,
     string  DeptName,
     int     FiscalYear,
-    string  BudgetType,     // "BAU" | "Project"
+    string  BudgetType,
     string? ProjectCode,
     string? ProjectName,
     string  Status,
     decimal TotalBudget,
-    decimal TotalForecast); // Y0 current-year forecast
+    decimal TotalForecast);
 
 /// <summary>Monthly actual from VW_BUDGET_SR_ACC, summed across requested departments.</summary>
+/// <param name="PeriodMonth">1–12.</param>
 public sealed record DashActualMonthRow(
-    int     PeriodMonth,    // 1–12
+    int     PeriodMonth,
     decimal ActualAmount);
 
 /// <summary>Y1/Y2/Y3 forecast totals per request from BUDGET_SMARTREP_REQUEST_DETAIL.</summary>
+/// <param name="ForecastType">1 = Y+1, 2 = Y+2, 3 = Y+3.</param>
 public sealed record DashForecastDetailRow(
     long    RequestId,
-    int     ForecastType,   // 1 = Y+1, 2 = Y+2, 3 = Y+3
+    int     ForecastType,
     decimal Amount);
 
 /// <summary>Department option for the filter dropdown.</summary>
@@ -59,8 +61,6 @@ public sealed class DashboardRawData
     /// feeds the budget-list table's "2026 (CURRENT)" ACTUAL column.</summary>
     public IReadOnlyList<DashCurrentYearRow>    CurrentYearActualRows  { get; init; } = Array.Empty<DashCurrentYearRow>();
 }
-
-// ── View models returned by the query handler → controller → JSON ─────────────
 
 public sealed class DashboardSummaryVm
 {

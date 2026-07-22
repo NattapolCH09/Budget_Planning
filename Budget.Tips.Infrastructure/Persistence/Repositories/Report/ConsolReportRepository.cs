@@ -89,8 +89,11 @@ public sealed class ConsolReportRepository : IConsolReportRepository
         }
     }
 
-    // Executes a stored procedure that returns a single SYS_REFCURSOR OUT parameter.
-    // Convention: null-valued entry in parameters dict = OUT SYS_REFCURSOR; all others = IN.
+    /// <summary>
+    /// Executes a stored procedure that returns a single SYS_REFCURSOR OUT parameter.
+    /// Convention: a null-valued entry in <paramref name="parameters"/> is bound as the
+    /// OUT SYS_REFCURSOR; every other entry is bound as an IN parameter.
+    /// </summary>
     private DataTable CallRefCursor(string procedureName, Dictionary<string, object?> parameters)
     {
         using var conn = new OracleConnection(_connectionString);

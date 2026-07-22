@@ -21,8 +21,12 @@ public sealed class UsersController : Controller
 
     public UsersController(ISender sender) => _sender = sender;
 
-    // ── Razor views ──────────────────────────────────────────────────────────
+    #region Razor Views
 
+    /// <summary>
+    /// <c>ViewBag</c> carries sticky filter values back to the Razor view + pager links.
+    /// <c>ActiveStatus</c> is one of "" / "active" / "inactive" / null.
+    /// </summary>
     [HttpGet("")]
     public async Task<IActionResult> Index(
         string?  search,
@@ -39,11 +43,10 @@ public sealed class UsersController : Controller
         var vm = await _sender.Send(
             new GetUserListQuery(search, role, mapId, activeStatus, page, pageSize), ct);
 
-        // Sticky filter values for the Razor view + pager links.
         ViewBag.Search       = search;
         ViewBag.Role         = role?.ToString();
         ViewBag.MapId        = mapId;
-        ViewBag.ActiveStatus = activeStatus;     // "" / "active" / "inactive" / null
+        ViewBag.ActiveStatus = activeStatus;
         ViewBag.PageSize     = pageSize;
 
         return View(vm);
@@ -57,7 +60,9 @@ public sealed class UsersController : Controller
         return View(vm);
     }
 
-    // ── AD autocomplete ──────────────────────────────────────────────────────
+    #endregion
+
+    #region AD Autocomplete
 
     [HttpGet("SearchAd")]
     public async Task<IActionResult> SearchAd(string q, int limit = 10, CancellationToken ct = default)
@@ -66,7 +71,9 @@ public sealed class UsersController : Controller
         return Json(results);
     }
 
-    // ── Form POST endpoints (anti-forgery + Admin-only) ──────────────────────
+    #endregion
+
+    #region Form POST Endpoints (Anti-Forgery + Admin-Only)
 
     [HttpPost("Add")]
     [ValidateAntiForgeryToken]
@@ -186,4 +193,6 @@ public sealed class UsersController : Controller
         }
         catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
     }
+
+    #endregion
 }

@@ -1,6 +1,7 @@
 using Budget.Tips.Application.Abstractions;
 using Budget.Tips.Application.Queries.Report;
 using Budget.Tips.Application.ViewModels.Report;
+using Budget.Tips.Presentation.Models.Api.Report;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -30,10 +31,15 @@ public sealed class ReportController : Controller
         _testMode   = testMode;
     }
 
+    /// <summary>
+    /// New request-based reports (from the approved snapshot) are visible to everyone.
+    /// Legacy FORECASTDETAIL reports stay available only as an admin-only fallback — gated
+    /// on the existing test-mode role; default users (test mode off, or Reviewer/Drafter)
+    /// see only the new reports.
+    /// </summary>
     [HttpGet("/Report")]
     public IActionResult Index()
     {
-        // New request-based reports (from the approved snapshot) are visible to everyone.
         var types = new List<ReportTypeOption>
         {
             new("Checklist",              "Checklist"),
@@ -41,9 +47,6 @@ public sealed class ReportController : Controller
             new("Consol-Project-Request", "Consol Project"),
         };
 
-        // Legacy FORECASTDETAIL reports stay available as an admin-only fallback.
-        // Uses the existing test-mode role; default users (test mode off, or Reviewer/Drafter)
-        // see only the new reports.
         var test = _testMode.Current;
         if (test.IsActive && test.Role == TestRole.Admin)
         {
@@ -54,7 +57,7 @@ public sealed class ReportController : Controller
         return View(new ReportIndexVm { ReportTypes = types });
     }
 
-    // ── Job-based flow ──────────────────────────────────────────────────────────
+    #region Job-based Flow
 
     [HttpPost("/Report/StartGenerate")]
     [ValidateAntiForgeryToken]
@@ -89,6 +92,10 @@ public sealed class ReportController : Controller
         });
     }
 
+    /// <summary>
+    /// Downloads the completed job's file. <c>MarkDownloaded</c> clears FilePath and deletes
+    /// the temp file, so it must run after the bytes are read, not before.
+    /// </summary>
     [HttpGet("/Report/DownloadGenerated/{jobId}")]
     public async Task<IActionResult> DownloadGenerated(string jobId, CancellationToken ct)
     {
@@ -114,13 +121,14 @@ public sealed class ReportController : Controller
             return NotFound(new { message = "ไม่พบไฟล์รายงาน กรุณาจัดทำรายงานใหม่อีกครั้ง" });
         }
 
-        // Clears FilePath and deletes the temp file — must happen after reading.
         _reporter.MarkDownloaded(jobId);
 
         return File(bytes, ContentTypeXlsx, BuildFileName(jobStatus.ReportType));
     }
 
-    // ── Legacy direct-download endpoint (backward compatibility only) ───────────
+    #endregion
+
+    #region Legacy Direct-Download (Backward Compatibility Only)
 
     [HttpPost("/Report/Download")]
     public async Task<IActionResult> Download([FromForm] ReportRequestDto dto, CancellationToken ct)
@@ -145,8 +153,12 @@ public sealed class ReportController : Controller
         return File(bytes, ContentTypeXlsx, BuildFileName(dto.ReportType));
     }
 
-    // ── Per-request export (synchronous direct download) ────────────────────────
-    // {id} is the same GUID the Detail page uses (BudgetDetailVm.Id / BudgetIdEncoder).
+    #endregion
+
+    #region Per-Request Export
+
+    /// <summary>Synchronous direct download for a single request.</summary>
+    /// <param name="id">The same GUID the Detail page uses (BudgetDetailVm.Id / BudgetIdEncoder).</param>
     [HttpGet("/Report/RequestExport/{id:guid}")]
     public async Task<IActionResult> RequestExport(Guid id, CancellationToken ct)
     {
@@ -162,11 +174,13 @@ public sealed class ReportController : Controller
         return File(r.Bytes, ContentTypeXlsx, r.FileName);
     }
 
-    // ── Helpers ─────────────────────────────────────────────────────────────────
+    #endregion
 
+    #region Helpers
+
+    /// <summary>CE year — display moved to Gregorian in Program.cs RequestLocalization.</summary>
     private static string BuildFileName(string reportType)
     {
-        // CE year — display moved to Gregorian in Program.cs RequestLocalization.
         var today = DateOnly.FromDateTime(DateTime.Today);
         return $"{reportType}_{today.Year}{today.Month:00}{today.Day:00}.xlsx";
     }
@@ -215,18 +229,6 @@ public sealed class ReportController : Controller
         error = null;
         return true;
     }
-}
 
-// Form-binding DTO — lives in Presentation because it is specific to the HTTP form.
-public sealed class ReportRequestDto
-{
-    public string ReportType { get; set; } = string.Empty;
-
-    /// <summary>Preferred input — fiscal year in CE (e.g. 2027).</summary>
-    public int?   FiscalYear { get; set; }
-
-    /// <summary>Legacy date inputs — kept for backward compat with any caller
-    /// still posting the old form shape (direct POST to /Report/Download etc.).</summary>
-    public string StartDate  { get; set; } = string.Empty;
-    public string EndDate    { get; set; } = string.Empty;
+    #endregion
 }

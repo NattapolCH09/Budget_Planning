@@ -9,6 +9,7 @@ using Budget.Tips.Application.Common;
 using Budget.Tips.Infrastructure.Configuration;
 using Budget.Tips.Infrastructure.Mail;
 using Budget.Tips.Presentation.DependencyInjection;
+using Budget.Tips.Presentation.Logging;
 using Budget.Tips.Presentation.Middleware;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -16,12 +17,14 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
+#region Configuration & Logging
 
 builder.Configuration.AddOracleAppConfig(
     builder.Configuration.GetConnectionString("Oracle"));
 
 builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(o => o.IncludeScopes = true); // scopes carry IAppLogger's CorrelationId
+builder.AddFileLogging();
 
 {
     var enGb = new CultureInfo("en-GB");
@@ -35,6 +38,10 @@ builder.Logging.AddSimpleConsole(o => o.IncludeScopes = true); // scopes carry I
         opts.SupportedUICultures   = new[] { enGb };
     });
 }
+
+#endregion
+
+#region Service Registration
 
 builder.Services.AddControllersWithViews(opts =>
 {
@@ -62,6 +69,9 @@ builder.Services.Configure<FiscalCalendarOptions>(
 
 var app = builder.Build();
 
+#endregion
+
+#region Startup Diagnostics
 
 {
     var mailOpts = app.Services.GetRequiredService<IOptions<MailOptions>>().Value;
@@ -84,6 +94,10 @@ catch (Exception ex)
 {
     app.Logger.LogWarning(ex, "EnsureDefaultsAsync failed at startup — MAIL_TEMPLATE table may not exist yet.");
 }
+
+#endregion
+
+#region Middleware Pipeline
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Home/Error");
@@ -111,6 +125,10 @@ app.UseMiddleware<TipUserMiddleware>();
 app.UseMiddleware<Budget.Tips.Presentation.Middleware.TestModeInitMiddleware>();
 
 app.UseMiddleware<Budget.Tips.Presentation.Middleware.RequireAppAccessMiddleware>();
+
+#endregion
+
+#region Endpoint Mapping
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", serverTimeUtc = DateTimeOffset.UtcNow }))
    .AllowAnonymous();
@@ -142,3 +160,5 @@ app.MapGet("/adp", (IActionDescriptorCollectionProvider adp) =>
 }).AllowAnonymous();
 
 app.Run();
+
+#endregion
