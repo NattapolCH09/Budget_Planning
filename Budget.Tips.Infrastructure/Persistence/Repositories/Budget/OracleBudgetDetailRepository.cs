@@ -1097,7 +1097,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                         subRows.Add(new BudgetMonthRow(_monthNames[m - 1],
                             new BudgetRowValues(budget, actual, f0, null, false, y1, y2, y3)));
                     }
-                    var remaining = totBudget - totF0;
+                    var remaining = totBudget - totActual - totF0;
                     return new BudgetTableItem(
                         $"acc_{acc.Code}", acc.NameTh,
                         new BudgetRowValues(totBudget, totActual, totF0,
@@ -1518,7 +1518,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
             footTotY2     += totY2;
             footTotY3     += totY3;
 
-            var secRemaining  = totBudget - totF0;
+            var secRemaining  = totBudget - totActual - totF0;
             var sectionValues = new BudgetRowValues(totBudget, totActual, totF0, secRemaining, secRemaining >= 0, totY1, totY2, totY3);
             sections.Add(new BudgetTableSection(
                 $"{acc.Code} — {acc.NameTh}",
@@ -1532,7 +1532,7 @@ public sealed class OracleBudgetDetailRepository : IBudgetDetailRepository
                 monthlyForecast.ToList()));
         }
 
-        var footRemaining = footTotBudget - footTotF0;
+        var footRemaining = footTotBudget - footTotActual - footTotF0;
         var footerValues = new BudgetRowValues(footTotBudget, footTotActual, footTotF0,
             footRemaining, footRemaining >= 0, footTotY1, footTotY2, footTotY3);
 

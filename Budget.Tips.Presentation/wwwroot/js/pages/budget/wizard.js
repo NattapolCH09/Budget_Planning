@@ -3171,8 +3171,13 @@ function recalcAssetItem(itemId, accountCode) {
         totY3  += parseFloat(unformatNumber(row.querySelector('.field-asset-y3')?.value  || '0')) || 0;
     });
 
-    const annualBudget = getAssetAnnualBudget(accountCode);
-    const remaining = annualBudget - totF0;
+    // Note: no per-item Budget/Remaining in the data model — Budget is
+    // account-level only (see recalcAssetGroupSubtotal's asset-grp-remain-*,
+    // which is the canonical Budget − Actual − Forecast for this account).
+    // asset-budget-${itemId} / asset-remain-${itemId} cells stay blank by
+    // design; do not populate them from the account's annualBudget here —
+    // every item would then show the same full account budget as its own
+    // remaining, which double-counts across items.
 
     // Cat-row summary cells
     const s = (id, val) => { const e = document.getElementById(id); if (e) e.textContent = fmt.format(val); };
