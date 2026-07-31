@@ -5492,10 +5492,17 @@ function btComputeMonthsFromRange(startISO, endISO, total, fy) {
     const parse = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return { y, m, d }; };
     const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
 
-    // Calc-only adjustment: +1 day on start, −1 day on end.
+    // Anniversary-form normalization ONLY: when the end shares the start's day-of-month
+    // (a same-day-next-period entry, e.g. "01/01/2027–01/01/2030"), that extra day isn't
+    // real coverage — subtract 1 day from the end so it lands on the last covered day.
+    // Any other end date is already the last covered day and is used exactly as entered.
+    // The start is NEVER shifted. Both entry styles below land on the same 36 months:
+    //   01/01/2027–31/12/2029 (exact end)      → 36 full months, no shave needed
+    //   15/01/2027–14/01/2030 (exact end)      → 17/31 + 35 full + 14/31 = 36 exactly
+    //   01/01/2027–01/01/2030 (anniversary)    → end shaved to 31/12/2029 → same as line 1
+    //   15/01/2027–15/01/2030 (anniversary)    → end shaved to 14/01/2030 → same as line 2
     const s = parse(startISO), e = parse(endISO);
-    s.d += 1; if (s.d > daysInMonth(s.y, s.m)) { s.d = 1; s.m++; if (s.m > 12) { s.m = 1; s.y++; } }
-    e.d -= 1; if (e.d < 1) { e.m--; if (e.m < 1) { e.m = 12; e.y--; } e.d = daysInMonth(e.y, e.m); }
+    if (e.d === s.d) { e.d -= 1; if (e.d < 1) { e.m--; if (e.m < 1) { e.m = 12; e.y--; } e.d = daysInMonth(e.y, e.m); } }
     if (e.y < s.y || (e.y === s.y && (e.m < s.m || (e.m === s.m && e.d < s.d)))) return months;
 
     // In-window (f0..f3) cells with day-weight, chronological.
@@ -5541,12 +5548,15 @@ function btComputeMonthsFromRange(startISO, endISO, total, fy) {
 }
 
 /**
- * Recovers a sub-row's ORIGINAL entered dates from its saved per-month
+ * Recovers a sub-row's EFFECTIVE entered date range from its saved per-month
  * amounts. `cells` = [{ year, month, amount }] chronological. Full middle
  * months carry rate R (= max amount); first/last are day-prorated → days
  * = round(amount/R × daysInMonth). ≥3 months are needed to know R; fewer
- * falls back to whole-month boundaries. Undoes the +1/−1 day adjustment
- * that btComputeMonthsFromRange applied.
+ * falls back to whole-month boundaries. Reconstructs the exact-end-date form
+ * btComputeMonthsFromRange computes from — an anniversary-form entry
+ * (end.day === start.day) collapses to this same effective range going in,
+ * so that form isn't recoverable here; reopening always shows the exact-end
+ * form, which covers the identical span.
  * @param {{year: number, month: number, amount: number}[]} cells
  * @returns {{startISO: string, endISO: string}}
  */
@@ -5556,7 +5566,7 @@ function btBackcalcRangeFromCells(cells) {
     if (!cells.length) return { startISO: '', endISO: '' };
     const first = cells[0], last = cells[cells.length - 1];
 
-    if (cells.length < 3) {   // can't recover R → whole-month boundaries (no +1/−1 undo)
+    if (cells.length < 3) {   // can't recover R → whole-month boundaries
         return {
             startISO: `${first.year}-${pad(first.month)}-01`,
             endISO:   `${last.year}-${pad(last.month)}-${pad(dim(last.year, last.month))}`,
@@ -5567,10 +5577,11 @@ function btBackcalcRangeFromCells(cells) {
     const clamp = (d, hi) => Math.min(Math.max(d, 1), hi);
     const firstDays = clamp(Math.round((first.amount / R) * dF), dF);
     const lastDays  = clamp(Math.round((last.amount  / R) * dL), dL);
-    // effective endpoints → undo +1(start)/−1(end) → original dates (Date math rolls months/years)
-    const addDays = (y, m, d, k) => { const t = new Date(y, m - 1, d + k); return { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate() }; };
-    const o0 = addDays(first.year, first.month, dF - firstDays + 1, -1);
-    const o1 = addDays(last.year,  last.month,  lastDays,          +1);
+    // No adjustment to undo — btComputeMonthsFromRange no longer shaves except to
+    // normalize an anniversary-form end down to this same effective end (see its
+    // docstring), so these ARE the effective start/end, used directly.
+    const o0 = { y: first.year, m: first.month, d: dF - firstDays + 1 };
+    const o1 = { y: last.year,  m: last.month,  d: lastDays };
     return { startISO: `${o0.y}-${pad(o0.m)}-${pad(o0.d)}`, endISO: `${o1.y}-${pad(o1.m)}-${pad(o1.d)}` };
 }
 
@@ -6115,6 +6126,27 @@ window.openBrainAddViaEdit = function () {
     if (nb) { nb.classList.add('show'); nb.setAttribute('aria-hidden', 'false'); }
 };
 
+// Builds one brain item from a single budget sub-row (date range → distributed months).
+// Shared by both saveBrainEditModal branches so a sub-row always maps to exactly one item —
+// pooling multiple sub-rows into one item destroyed their per-year split on every re-save.
+// Returns null when the sub-row's dates aren't usable (mirrors the new-item branch's guard).
+function btBuildBrainItemFromSubRow(sr, ctId, name, fy) {
+    const perUnit = parseFloat(String(sr.perUnit).replace(/,/g, '')) || 0;
+    const qty     = parseInt(sr.qty, 10) || 1;
+    const total   = perUnit * qty;
+    const s = sr.startDate ? new Date(sr.startDate) : null;
+    const e = sr.endDate   ? new Date(sr.endDate)   : null;
+    if (!s || isNaN(s.getTime()) || !e || isNaN(e.getTime())) return null;
+    const months = btComputeMonthsFromRange(sr.startDate, sr.endDate, total, fy);
+    return {
+        id: (typeof genBrainItemId === 'function') ? genBrainItemId() : ('brain_' + Date.now() + '_' + Math.random()),
+        ctId: ctId, name: name, userAdded: true,
+        qty: qty, perUnit: perUnit, forecastBudget: total,
+        meta: { start: sr.startDate, endRaw: sr.endDate, end: sr.endDate, duration: ((e.getFullYear()-s.getFullYear())*12 + (e.getMonth()-s.getMonth()) + 1), total: total, pattern: 'monthly' },
+        months: months,
+    };
+}
+
 window.saveBrainEditModal = async function (keepOpen) {
     const state = window._btSubRowState['brainEdit'];
     if (!state) return;
@@ -6156,66 +6188,75 @@ window.saveBrainEditModal = async function (keepOpen) {
     if (typeof window.btShowPageLoading === 'function') window.btShowPageLoading('กำลังบันทึก...');
     try {
     if (state.parentInfo.forecastOnly) {
-        // OLD item: full in-place rebuild — zero ALL budget fields, then re-apply sub-rows + grid.
+        // OLD item: full 1:1 rebuild — one item per sub-row, exactly like the new-item branch
+        // below (shares btBuildBrainItemFromSubRow). Previously this zeroed the old siblings'
+        // months in place and re-applied each sub-row via a sourceItemId lookup; sub-rows added
+        // via "เพิ่มรายการ" have no sourceItemId and fell back to siblings[0], pooling every new
+        // row into ONE item — which then re-skewed the per-year split on every re-save.
         const siblings = ct.items.filter(it => it.name === oldName);
-        siblings.forEach(sib => {
+
+        // Capture aggregated ACTUAL months before removing the siblings — a full rebuild would
+        // otherwise lose them, since a freshly-built item always starts at actual:0. f0 is NOT
+        // captured here; it's re-read fresh from the modal grid below (fcByMonthBrain).
+        const actualByMonth = {};
+        for (const item of siblings) {
+            if (!item.months) continue;
             for (let m = 1; m <= 12; m++) {
-                if (sib.months[m]) {
-                    sib.months[m].f0 = 0;
-                    sib.months[m].f1 = 0;
-                    sib.months[m].f2 = 0;
-                    sib.months[m].f3 = 0;
-                }
-            }
-        });
-        // Write f0 from grid into siblings[0].
-        const fcBrainTarget = siblings[0];
-        if (fcBrainTarget && forecastEnabled) {
-            for (let m = 7; m <= 12; m++) {
-                const v = fcByMonthBrain[m] || 0;
-                if (v !== 0) {
-                    if (!fcBrainTarget.months[m]) fcBrainTarget.months[m] = { actual: 0, f0: 0, f1: 0, f2: 0, f3: 0 };
-                    fcBrainTarget.months[m].f0 = v;
-                }
+                const v = parseFloat((item.months[m] || {}).actual || 0);
+                if (v) actualByMonth[m] = (actualByMonth[m] || 0) + v;
             }
         }
-        // Re-apply budget sub-rows (f1/f2/f3 only).
+
+        ct.items = ct.items.filter(it => it.name !== oldName);   // this name's siblings only
+
+        const rebuiltItems = [];
         for (const sr of state.subRows) {
-            const perUnit = parseFloat(String(sr.perUnit).replace(/,/g, '')) || 0;
-            const qty     = parseInt(sr.qty, 10) || 1;
-            const total   = perUnit * qty;
-            const s = sr.startDate ? new Date(sr.startDate) : null;
-            const e = sr.endDate   ? new Date(sr.endDate)   : null;
-            if (!s || isNaN(s.getTime()) || !e || isNaN(e.getTime()) || total === 0) continue;
-            const newMonths = btComputeMonthsFromRange(sr.startDate, sr.endDate, total, fy);
-            const target = (sr.sourceItemId && siblings.find(si => si.id === sr.sourceItemId)) || siblings[0];
-            if (!target) continue;
-            for (let m = 1; m <= 12; m++) {
-                if (!target.months[m]) target.months[m] = { actual: 0, f0: 0, f1: 0, f2: 0, f3: 0 };
-                target.months[m].f1 += (newMonths[m]?.f1 || 0);
-                target.months[m].f2 += (newMonths[m]?.f2 || 0);
-                target.months[m].f3 += (newMonths[m]?.f3 || 0);
+            const item = btBuildBrainItemFromSubRow(sr, ctId, oldName, fy);
+            if (item) rebuiltItems.push(item);
+        }
+
+        // Captured actual + the f0 grid both go into the FIRST rebuilt item (mirrors the
+        // existing first-item f0 convention in both branches). If every sub-row was removed,
+        // fall back to a blank placeholder so actual/f0 data still has somewhere to land.
+        let fcBrainTarget = rebuiltItems[0];
+        const hasActualToWrite = Object.keys(actualByMonth).length > 0;
+        const hasF0ToWrite = forecastEnabled && fcBrainTotal > 0;
+        if (!fcBrainTarget && (hasActualToWrite || hasF0ToWrite)) {
+            const blankMs = {};
+            for (let m = 1; m <= 12; m++) blankMs[m] = { actual: 0, f0: 0, f1: 0, f2: 0, f3: 0 };
+            fcBrainTarget = {
+                id: (typeof genBrainItemId === 'function') ? genBrainItemId() : ('brain_' + Date.now() + '_' + Math.random()),
+                ctId: ctId, name: oldName, userAdded: true,
+                qty: 1, perUnit: 0, forecastBudget: 0,
+                meta: { start: null, endRaw: null, end: null, duration: null, total: 0, pattern: 'monthly' },
+                months: blankMs,
+            };
+            rebuiltItems.push(fcBrainTarget);
+        }
+        if (fcBrainTarget) {
+            for (const [mStr, v] of Object.entries(actualByMonth)) {
+                const m = parseInt(mStr, 10);
+                if (!fcBrainTarget.months[m]) fcBrainTarget.months[m] = { actual: 0, f0: 0, f1: 0, f2: 0, f3: 0 };
+                fcBrainTarget.months[m].actual = v;
+            }
+            if (forecastEnabled) {
+                for (let m = 7; m <= 12; m++) {
+                    const v = fcByMonthBrain[m] || 0;
+                    if (v !== 0) {
+                        if (!fcBrainTarget.months[m]) fcBrainTarget.months[m] = { actual: 0, f0: 0, f1: 0, f2: 0, f3: 0 };
+                        fcBrainTarget.months[m].f0 = v;
+                    }
+                }
             }
         }
+        ct.items.push(...rebuiltItems);
     } else {
         ct.items = ct.items.filter(it => it.name !== oldName);
         // Build new items from budget sub-rows.
         const newBrainItems = [];
         for (const sr of state.subRows) {
-            const perUnit = parseFloat(String(sr.perUnit).replace(/,/g, '')) || 0;
-            const qty     = parseInt(sr.qty, 10) || 1;
-            const total   = perUnit * qty;
-            const s = sr.startDate ? new Date(sr.startDate) : null;
-            const e = sr.endDate   ? new Date(sr.endDate)   : null;
-            if (!s || isNaN(s.getTime()) || !e || isNaN(e.getTime())) continue;
-            const months = btComputeMonthsFromRange(sr.startDate, sr.endDate, total, fy);
-            newBrainItems.push({
-                id: (typeof genBrainItemId === 'function') ? genBrainItemId() : ('brain_' + Date.now() + '_' + Math.random()),
-                ctId: ctId, name: newName, userAdded: true,
-                qty: qty, perUnit: perUnit, forecastBudget: total,
-                meta: { start: sr.startDate, endRaw: sr.endDate, end: sr.endDate, duration: ((e.getFullYear()-s.getFullYear())*12 + (e.getMonth()-s.getMonth()) + 1), total: total, pattern: 'monthly' },
-                months: months,
-            });
+            const item = btBuildBrainItemFromSubRow(sr, ctId, newName, fy);
+            if (item) newBrainItems.push(item);
         }
         // Apply f0 from grid into first item (or a new item if none).
         if (forecastEnabled && fcBrainTotal > 0) {
